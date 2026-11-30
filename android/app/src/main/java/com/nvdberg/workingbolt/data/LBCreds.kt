@@ -8,7 +8,10 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -65,19 +68,32 @@ object LBCreds {
         "Couldn't set up secure storage on this device."
     }
 
-    /** Read the credentials (username, password), or null if nothing is stored / it can't be decrypted. */
-    fun load(context: Context): Pair<String, String>? = try {
+    sealed interface Loaded {
+        data class Creds(val username: String, val password: String) : Loaded
+        /** Nothing saved, or the key that locks it is gone for good. */
+        data object Missing : Loaded
+        /** Something is saved but couldn't be read just now — never erased for this. */
+        data object Unreadable : Loaded
+    }
+
+    /** Read the saved login (never makes a new key: a new one could only fail to open the old login). */
+    fun load(context: Context): Loaded = try {
         val blob = sp(context).getString(SLOT, null)?.split(":")
-        if (blob == null || blob.size != 2) null
+        val key = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.getKey(ALIAS, null) as? SecretKey
+        if (blob == null || blob.size != 2 || key == null) Loaded.Missing
         else {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
-                init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(blob[0], Base64.NO_WRAP)))
+                init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, Base64.decode(blob[0], Base64.NO_WRAP)))
             }
             val parts = String(cipher.doFinal(Base64.decode(blob[1], Base64.NO_WRAP)), Charsets.UTF_8).split("\n", limit = 2)
-            if (parts.size == 2) parts[0] to parts[1] else null
+            if (parts.size == 2) Loaded.Creds(parts[0], parts[1]) else Loaded.Missing
         }
+    } catch (e: javax.crypto.AEADBadTagException) {
+        Loaded.Missing                                     // locked with a key that no longer exists
+    } catch (e: android.security.keystore.KeyPermanentlyInvalidatedException) {
+        Loaded.Missing
     } catch (e: Exception) {
-        null
+        Loaded.Unreadable
     }
 
     /** Whose login is saved — so a login typed by hand only replaces the same person's. */
@@ -92,15 +108,33 @@ object LBCreds {
         runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS) }
     }
 
-    /** Show the system fingerprint / face prompt; true only on a successful match. */
-    suspend fun authenticate(activity: FragmentActivity, reason: String): Boolean {
-        if (!biometricsAvailable(activity)) return false
-        val done = CompletableDeferred<Boolean>()
+    /** How a fingerprint / face check went. NOT_READY = the phone couldn't ask just now (app not in front) — not a "no". */
+    enum class Check { OK, CLOSED, LOCKED, NOT_READY, UNAVAILABLE }
+
+    /** Show the system fingerprint / face prompt; OK only on a successful match. */
+    suspend fun authenticate(activity: FragmentActivity, reason: String): Check {
+        if (!biometricsAvailable(activity)) return Check.UNAVAILABLE
+        // Asked before the app is in front, Android drops the prompt without a word: wait (up to 10 s) until it is.
+        var waited = 0
+        while (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && waited < 40) { delay(250); waited++ }
+        if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return Check.NOT_READY
+        val done = CompletableDeferred<Check>()
+        val gone = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_DESTROY) done.complete(Check.NOT_READY) }
+        activity.lifecycle.addObserver(gone)
         val prompt = BiometricPrompt(
             activity, ContextCompat.getMainExecutor(activity),
             object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { done.complete(true) }
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { done.complete(false) }
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { done.complete(Check.OK) }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    done.complete(
+                        when (errorCode) {
+                            BiometricPrompt.ERROR_USER_CANCELED, BiometricPrompt.ERROR_NEGATIVE_BUTTON -> Check.CLOSED
+                            BiometricPrompt.ERROR_LOCKOUT, BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> Check.LOCKED
+                            BiometricPrompt.ERROR_CANCELED, BiometricPrompt.ERROR_TIMEOUT -> Check.NOT_READY
+                            else -> Check.UNAVAILABLE
+                        }
+                    )
+                }
             },
         )
         prompt.authenticate(
@@ -111,6 +145,6 @@ object LBCreds {
                 .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
                 .build()
         )
-        return done.await()
+        try { return done.await() } finally { activity.lifecycle.removeObserver(gone) }
     }
 }

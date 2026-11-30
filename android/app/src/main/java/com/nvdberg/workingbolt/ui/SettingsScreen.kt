@@ -477,6 +477,8 @@ private fun AutoSignInPage(prefs: Prefs) {
             "and the app saves the new one (or turn this off and on again)."
         "missing" -> "The saved login isn't on this phone any more (new phone, or its security was reset). " +
             "Turn it on again to keep signing in."
+        "blocked" -> "Lightning Bolt turned the sign-in away without saying the password is wrong. Tap the banner in the Pool to try again."
+        "bio" -> "Fingerprint or face unlock wasn't available. Lock the phone, unlock it with your PIN, then open the app again."
         "failed" -> "Couldn't sign you back in last time — the app keeps trying while it's open, and again when you next open it."
         else -> when {
             !(prefs.biometricLogin || prefs.keepSignedIn) -> null
@@ -490,6 +492,19 @@ private fun AutoSignInPage(prefs: Prefs) {
     status?.let {
         SectionHeader("Status")
         Text(it, fontSize = 14.sp, color = c.ink, modifier = Modifier.padding(horizontal = 16.dp))
+    }
+
+    if ((prefs.biometricLogin || prefs.keepSignedIn) && prefs.signInLog.isNotEmpty()) {
+        SectionHeader("Recent sign-ins")
+        val fmt = remember { java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault()) }
+        prefs.signInLog.forEach { line ->
+            val at = line.substringBefore('|').toLongOrNull() ?: return@forEach
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(fmt.format(java.util.Date(at)), fontSize = 12.sp, color = c.muted)
+                Text(line.substringAfter('|'), fontSize = 14.sp, color = c.ink)
+            }
+        }
+        Text("Kept on this phone only.", fontSize = 12.sp, color = c.muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
     }
 
     pendingBiometric?.let { biometric ->

@@ -185,7 +185,22 @@ class LBWebSource(context: Context) {
     }
 
     /** How an automatic sign-in went. */
-    enum class SignInResult { OK, REJECTED, FAILED }
+    /**
+     * REJECTED = LB says the password is wrong (401). BLOCKED = turned away for some other reason (403): no proof of a
+     * wrong password, but not something to keep resending. NO_ANSWER = nothing came back. FAILED = LB's own trouble.
+     */
+    enum class SignInResult { OK, REJECTED, BLOCKED, NO_ANSWER, FAILED }
+
+    /** LB's status for the last automatic sign-in. */
+    @Volatile var lastSignInStatus = 0; private set
+
+    /** Wait (up to 10 s) for a page that's still loading to settle. */
+    suspend fun waitForPage() {
+        repeat(40) {
+            if (withContext(Dispatchers.Main) { webView.progress } >= 100) return
+            delay(250)
+        }
+    }
 
     /** A login the user typed into LB's own form by hand (username, password) — see [TYPED_LOGIN_JS]. */
     @Volatile var onTypedLogin: ((String, String) -> Unit)? = null
@@ -198,11 +213,13 @@ class LBWebSource(context: Context) {
      * literal that goes only to lblite, and is never logged.
      */
     suspend fun autoSignIn(username: String, password: String): SignInResult {
+        waitForPage()                                        // a page still loading would kill the request
         val host = withContext(Dispatchers.Main) { webView.url?.let { android.net.Uri.parse(it).host } }
         if (host != LBLITE_HOST) loadAndWait(LOGIN_URL)
         val body = """
             try {
-              const r = await fetch('/api/v1/login', {method: 'POST', credentials: 'include',
+              const c = new AbortController(); setTimeout(() => c.abort(), 25000);
+              const r = await fetch('/api/v1/login', {method: 'POST', credentials: 'include', signal: c.signal,
                 headers: {'Accept': 'application/json', 'Content-Type': 'application/json'},
                 body: JSON.stringify({login_name: ${jsString(username)}, login_pwd: ${jsString(password)}})});
               let j = {}; try { j = await r.json(); } catch (e) {}
@@ -212,6 +229,7 @@ class LBWebSource(context: Context) {
         val r = evalAsync(body, 30_000)?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
         val status = r?.get("status")?.jsonPrimitive?.content?.toIntOrNull() ?: 0
         Log.i(WB_LOG, "autoSignIn: status $status")
+        lastSignInStatus = status
         return when (status) {
             200 -> {
                 // LB's own button does window.location.assign(url || "/dashboard"); stay on lightning-bolt.com
@@ -221,7 +239,9 @@ class LBWebSource(context: Context) {
                 load(target ?: LOGIN_URL)
                 SignInResult.OK
             }
-            401, 403 -> SignInResult.REJECTED
+            401 -> SignInResult.REJECTED
+            403 -> SignInResult.BLOCKED
+            0 -> SignInResult.NO_ANSWER
             else -> SignInResult.FAILED
         }
     }
@@ -592,11 +612,12 @@ class LBWebSource(context: Context) {
     private suspend fun loadAndWait(url: String) {
         val d = CompletableDeferred<Unit>()
         withContext(Dispatchers.Main) {
+            navDone?.complete(Unit)                          // a newer load takes over: the earlier wait ends, never hangs
             navDone = d
             webView.loadUrl(url)
         }
         withTimeoutOrNull(30_000) { d.await() }
-        navDone = null
+        if (navDone === d) navDone = null
     }
 
     /**
@@ -881,7 +902,8 @@ private val TYPED_LOGIN_JS = """
         if (u && p && u.value && p.value && window.WBLogin) WBLogin.postMessage(JSON.stringify({u: u.value, p: p.value}));
       } catch(e){} }
       document.addEventListener('click', function(e){ var t = e.target;
-        if (t && t.closest && t.closest('#submit_button, .login-button')) grab(); }, true);
+        if (t && t.closest && t.closest('#submit_button, .login-button, button[type=submit], input[type=submit]')) grab(); }, true);
+      document.addEventListener('submit', function(){ grab(); }, true);
       document.addEventListener('keydown', function(e){ var t = e.target;
         if (e.key === 'Enter' && t && (t.id === 'login_pwd' || t.id === 'login_name')) grab(); }, true);
     })();

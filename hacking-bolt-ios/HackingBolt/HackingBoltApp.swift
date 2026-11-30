@@ -76,6 +76,35 @@ final class AppModel: ObservableObject {
     }
     static let signInIssueKey = "hb_autologin_issue"
     static let lastAutoSignInKey = "hb_autologin_last"
+    /// The last few sign-ins and how they went ("<unix time>|<plain words>", newest first; this phone only, never any
+    /// name or password) — shown on More → Keep me signed in so a sign-out can be explained instead of guessed at.
+    @Published var signInLog: [String] = UserDefaults.standard.stringArray(forKey: AppModel.signInLogKey) ?? []
+    static let signInLogKey = "hb_signin_log"
+    private func noteSignIn(_ what: String) {
+        hbLog.log("sign-in: \(what, privacy: .public)")
+        if let last = signInLog.first?.split(separator: "|", maxSplits: 1).last, String(last) == what { signInLog.removeFirst() }   // a repeat: keep just the latest
+        signInLog = Array(([String(Int(Date().timeIntervalSince1970)) + "|" + what] + signInLog).prefix(12))
+        UserDefaults.standard.set(signInLog, forKey: Self.signInLogKey)
+    }
+    private var keepOn: Bool {
+        UserDefaults.standard.bool(forKey: "hb_faceid_login") || UserDefaults.standard.bool(forKey: "hb_keep_signed_in")
+    }
+    /// Signed in by hand with a username other than the saved one: ask before saving it (a colleague may be using this phone).
+    @Published var offerToSaveLogin: String?
+    private var heldLogin: (String, String)?
+    func answerSaveLogin(_ yes: Bool) {
+        defer { heldLogin = nil; offerToSaveLogin = nil }
+        guard yes, let (u, p) = heldLogin else { return }
+        saveTyped(u, p)
+    }
+    private func saveTyped(_ u: String, _ p: String) {
+        if let e = LBCreds.save(username: u, password: p, biometric: UserDefaults.standard.bool(forKey: "hb_faceid_login")) {
+            noteSignIn("Signed in by hand; the login couldn't be saved. \(e)")
+        } else {
+            signInIssue = nil
+            noteSignIn("Signed in by hand; login saved")
+        }
+    }
     @Published var isOwner = false            // only Nicolaas (emp 20147) gets the witty-line editor
     @Published var demo = false               // no-login "Explore with sample data" mode (for reviewers / previews)
     @Published var selectedTab = 0            // drives the TabView, so a calendar tap can jump to the Pool
@@ -212,7 +241,9 @@ final class AppModel: ObservableObject {
             if demo { return }                  // in sample-data mode there's no session to wait for
             if await source.isLoggedIn() {
                 loggedIn = true
+                if showLogin && typedLogin == nil && keepOn { noteSignIn("Signed in on Lightning Bolt's page; that login wasn't saved") }
                 showLogin = false
+                if let i = signInIssue, ["failed", "bio", "blocked"].contains(i) { signInIssue = nil }   // whatever it was, it's over
                 commitTypedLogin()                       // signed in by hand → keep the saved login current (before the sign-out flag clears)
                 UserDefaults.standard.set(false, forKey: "hb_signed_out")
                 await refresh()
@@ -246,6 +277,7 @@ final class AppModel: ObservableObject {
     private func autoSignInIfDue() async -> Bool {
         if UserDefaults.standard.bool(forKey: "hb_signed_out") { return false }
         if let t = lastAutoTry, Date().timeIntervalSince(t) < 120 { return false }
+        if signInIssue == "blocked" { return false }         // LB turned it away: only a tap tries again
         lastAutoTry = Date()
         return await autoLoginAndLoad()
     }
@@ -255,35 +287,59 @@ final class AppModel: ObservableObject {
     /// in. Once LB has refused the saved password it is never sent again (repeated wrong passwords can lock the
     /// account) until a new one is saved — typed by hand on LB's page, or in More → Keep me signed in.
     func autoLoginAndLoad() async -> Bool {
-        guard !demo else { return false }
+        guard !demo, !autoSigningIn else { return false }   // one at a time
         let d = UserDefaults.standard
-        let bio = d.bool(forKey: "hb_faceid_login") && LBCreds.biometricsAvailable
+        let wantsBio = d.bool(forKey: "hb_faceid_login")
+        let bio = wantsBio && LBCreds.biometricsAvailable
         // After an explicit sign-out (persisted across relaunch), silent "keep me signed in" must not log the previous
         // person back in on a shared phone — only a Face ID match (tapped "Sign in") may.
         let plain = d.bool(forKey: "hb_keep_signed_in") && !d.bool(forKey: "hb_signed_out")
-        guard bio || plain, signInIssue != "rejected" else { return false }
+        guard signInIssue != "rejected" else { return false }
+        if wantsBio && !bio && !plain {                   // e.g. locked out after too many tries: say so, don't just fall through
+            signInIssue = "bio"; noteSignIn("\(LBCreds.biometryName) wasn't available"); return false
+        }
+        guard bio || plain else { return false }
         autoSigningIn = true; defer { autoSigningIn = false }
         hbLog.log("auto sign-in: start")
         await waitForWebViewIdle()                        // don't navigate under a running refresh
+        for _ in 0..<40 where UIApplication.shared.applicationState != .active { try? await Task.sleep(nanoseconds: 250_000_000) }
+        guard UIApplication.shared.applicationState == .active else { lastAutoTry = nil; return false }   // not in front: ask when it is
         switch await LBCreds.load(reason: "Sign in to Lightning Bolt with \(LBCreds.biometryName)") {
-        case .cancelled: bioDeclined = true; return false // asked again next time the app opens
+        case .cancelled(let closed):                      // asked again next time the app opens
+            bioDeclined = true
+            noteSignIn(closed ? "\(LBCreds.biometryName) was closed" : "\(LBCreds.biometryName) didn't match"); return false
+        case .notReady: lastAutoTry = nil; noteSignIn("The phone wasn't ready to ask"); return false
+        case .unreadable(let code):                       // keep it saved; the next try reads it again
+            signInIssue = "failed"; noteSignIn("The saved login couldn't be read (\(code))"); return false
         case .missing:                                    // new phone / Face ID changed → the toggle must show off
             d.set(false, forKey: "hb_faceid_login"); d.set(false, forKey: "hb_keep_signed_in"); LBCreds.clear()
-            signInIssue = "missing"; return false
+            signInIssue = "missing"; noteSignIn("No saved login on this phone"); return false
         case .creds(let user, let pass):
             if LBCreds.savedUsername == nil { UserDefaults.standard.set(user, forKey: LBCreds.userKey) }   // saved before 118
-            switch await source.autoSignIn(username: user, password: pass) {
-            case .rejected: signInIssue = "rejected"; showLogin = true; return false
-            case .failed:
+            var answer = await source.autoSignIn(username: user, password: pass)
+            if case .noAnswer = answer {                  // nothing came back: once more (never after LB has answered)
                 if !(await Self.lbReachable()) { offline = true; return false }   // no signal, not a sign-in problem
-                signInIssue = "failed"; return false
-            case .ok:       break
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                await source.waitForPage()
+                if !(await source.isLoggedIn()) { answer = await source.autoSignIn(username: user, password: pass) } else { answer = .ok }
+            }
+            switch answer {
+            case .rejected:
+                signInIssue = "rejected"; noteSignIn("Lightning Bolt refused the saved password"); showLogin = true; return false
+            case .blocked:                                // turned away, reason unknown: not resent until you tap
+                signInIssue = "blocked"; noteSignIn("Lightning Bolt turned the sign-in away"); return false
+            case .noAnswer:
+                if !(await Self.lbReachable()) { offline = true; return false }
+                signInIssue = "failed"; noteSignIn("No answer from Lightning Bolt"); return false
+            case .failed(let code):
+                signInIssue = "failed"; noteSignIn("Lightning Bolt had a problem (\(code))"); return false
+            case .ok: break
             }
         }
         for _ in 0..<15 {                                 // wait up to ~15s for the session to show
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             if await source.isLoggedIn() {
-                hbLog.log("auto sign-in: signed in")
+                noteSignIn("Signed back in automatically")
                 loggedIn = true; showLogin = false; signInIssue = nil
                 d.set(Date().timeIntervalSince1970, forKey: Self.lastAutoSignInKey)
                 d.set(false, forKey: "hb_signed_out")
@@ -291,7 +347,7 @@ final class AppModel: ObservableObject {
                 return true
             }
         }
-        hbLog.log("auto sign-in: no session after 15 s")
+        noteSignIn("Signed in, but Lightning Bolt's page didn't open")
         signInIssue = "failed"
         return false
     }
@@ -302,14 +358,13 @@ final class AppModel: ObservableObject {
     private func commitTypedLogin() {
         defer { typedLogin = nil }
         guard let (u, p) = typedLogin, !UserDefaults.standard.bool(forKey: "hb_signed_out") else { return }
-        let d = UserDefaults.standard
-        let bio = d.bool(forKey: "hb_faceid_login"), plain = d.bool(forKey: "hb_keep_signed_in")
-        guard bio || plain else { return }
-        if let saved = LBCreds.savedUsername, saved.lowercased() != u.lowercased() { return }
-        if LBCreds.save(username: u, password: p, biometric: bio) == nil {
-            signInIssue = nil
-            hbLog.log("typed login saved for keep-me-signed-in")
+        guard keepOn else { return }
+        if let saved = LBCreds.savedUsername, saved.lowercased() != u.lowercased() {
+            noteSignIn("Signed in by hand with another username")
+            heldLogin = (u, p); offerToSaveLogin = u          // ask; never replaced without a yes
+            return
         }
+        saveTyped(u, p)
     }
 
     /// The session ended while the app was running (a harvest came back with no token): flip to signed-out so
@@ -318,6 +373,7 @@ final class AppModel: ObservableObject {
         guard loggedIn, !demo else { return }
         guard pathUp, !offline else { return }                  // no connection ≠ signed out: keep the session
         hbLog.log("session lost — signing back in")
+        if keepOn { noteSignIn("Lightning Bolt signed you out") }
         loggedIn = false
         source.loadLogin()
         Task { await detectLoginLoop() }
@@ -327,8 +383,10 @@ final class AppModel: ObservableObject {
     func signIn() {
         Task {
             if offline { await reconnect(); if offline { return } }
+            if autoSigningIn { return }                                 // already on it
             if signInIssue == "rejected" { showLogin = true; return }   // LB refused it → sign in by hand (saves the new one)
             if await autoLoginAndLoad() { return }
+            if offline || loggedIn { return }
             showLogin = true
         }
     }
@@ -552,6 +610,7 @@ final class AppModel: ObservableObject {
     /// their own roster/stats loaded fresh (handy for demos on a shared phone).
     func signOut() {
         source.signOut()
+        signInLog = []; UserDefaults.standard.removeObject(forKey: Self.signInLogKey); heldLogin = nil; offerToSaveLogin = nil
         UserDefaults.standard.set(true, forKey: "hb_signed_out")   // …nor on the next launch (cleared by the next real sign-in)
         periodic?.cancel(); periodic = nil
         shiftLog = []; groupLog = []; swapLog = []; myShifts = []; openShifts = []; notOfferedShifts = []; assignments = []
@@ -584,7 +643,6 @@ final class AppModel: ObservableObject {
     /// after that, re-scrape when the data is stale so the pool is current whenever you open the app.
     func onForeground() {
         if !didFirstActivate { didFirstActivate = true; startPeriodic(); return }
-        bioDeclined = false                                // reopened → Face ID may be asked again
         if !loggedIn && !demo && started { Task { _ = await autoSignInIfDue() } }   // signed out while away → back in
         if loggedIn {
             Task {
@@ -609,7 +667,10 @@ final class AppModel: ObservableObject {
         }
         startPeriodic()
     }
-    func onBackground() { periodic?.cancel(); periodic = nil }
+    func onBackground() {
+        periodic?.cancel(); periodic = nil
+        bioDeclined = false                                // reopened → Face ID may be asked again (the Face ID sheet itself doesn't count as leaving)
+    }
 
     private var isStale: Bool {
         guard let t = lastUpdated else { return true }

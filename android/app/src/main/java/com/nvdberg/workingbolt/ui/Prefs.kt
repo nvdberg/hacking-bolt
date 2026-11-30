@@ -71,7 +71,7 @@ class Prefs private constructor(private val sp: SharedPreferences) {
         private set
     fun updateBiometricLogin(v: Boolean) { biometricLogin = v; sp.edit().putBoolean("wb_bio_login", v).apply() }
 
-    /** Why the last automatic sign-in didn't work: "rejected" (LB refused the saved password), "missing", "failed". */
+    /** Why the last automatic sign-in didn't work: "rejected" (LB refused the saved password), "blocked", "bio", "missing", "failed". */
     var signInIssue by mutableStateOf(sp.getString("wb_autologin_issue", null))
         private set
     fun updateSignInIssue(v: String?) { signInIssue = v; sp.edit().apply { if (v == null) remove("wb_autologin_issue") else putString("wb_autologin_issue", v) }.apply() }
@@ -80,6 +80,16 @@ class Prefs private constructor(private val sp: SharedPreferences) {
     var lastAutoSignIn by mutableStateOf(sp.getLong("wb_autologin_last", 0L))
         private set
     fun updateLastAutoSignIn(v: Long) { lastAutoSignIn = v; sp.edit().putLong("wb_autologin_last", v).apply() }
+
+    /** The last few sign-ins and how they went ("<epoch ms>|<plain words>", newest first; never a name or password). */
+    var signInLog by mutableStateOf(sp.getString("wb_signin_log", null)?.split("\n")?.filter { it.contains('|') } ?: emptyList())
+        private set
+    fun noteSignIn(what: String) {
+        val rest = if (signInLog.firstOrNull()?.substringAfter('|') == what) signInLog.drop(1) else signInLog   // a repeat: keep just the latest
+        signInLog = (listOf("${System.currentTimeMillis()}|$what") + rest).take(12)
+        sp.edit().putString("wb_signin_log", signInLog.joinToString("\n")).apply()
+    }
+    fun clearSignInLog() { signInLog = emptyList(); sp.edit().remove("wb_signin_log").apply() }
 
     /** Set by an explicit Sign out — silent auto-login must not bring the previous person back. */
     var signedOut: Boolean

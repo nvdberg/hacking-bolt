@@ -126,9 +126,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val stringMap = MapSerializer(String.serializer(), String.serializer())
 
     /** Set by the activity: shows the fingerprint / face prompt (the view model has no window to show it in). */
-    var biometricPrompt: (suspend (String) -> Boolean)? = null
+    var biometricPrompt: (suspend (String) -> LBCreds.Check)? = null
 
-    /** Why the last automatic sign-in didn't work ("rejected" / "missing" / "failed"), or null — see [Prefs]. */
+    /** Why the last automatic sign-in didn't work ("rejected" / "blocked" / "bio" / "missing" / "failed"), or null — see [Prefs]. */
     val signInIssue: String? get() = prefs.signInIssue
 
     // ── published state ──────────────────────────────────────────────────────
@@ -171,6 +171,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var autoSigningIn by mutableStateOf(false); private set
     /** The fingerprint / face check was dismissed: don't keep re-asking while the app stays open. */
     private var bioDeclined = false
+    /** Signed in by hand with a username other than the saved one: ask before saving it (a colleague may be using this phone). */
+    var offerToSaveLogin by mutableStateOf<String?>(null); private set
+    private var heldLogin: Pair<String, String>? = null
+    fun answerSaveLogin(yes: Boolean) {
+        val h = heldLogin
+        heldLogin = null; offerToSaveLogin = null
+        if (yes && h != null) saveTyped(h.first, h.second)
+    }
+    private fun saveTyped(u: String, p: String) {
+        val err = LBCreds.save(getApplication(), u, p)
+        if (err != null) prefs.noteSignIn("Signed in by hand; the login couldn't be saved")
+        else { prefs.updateSignInIssue(null); prefs.noteSignIn("Signed in by hand; login saved") }
+    }
+    private val keepOn: Boolean get() = prefs.biometricLogin || prefs.keepSignedIn
     var selectedTab by mutableStateOf(0)
     var poolJumpDate by mutableStateOf<String?>(null)
 
@@ -309,7 +323,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (demo) return                       // in sample-data mode there's no session to wait for
                 if (source.isLoggedIn()) {
                     loggedIn = true
+                    if (showLogin && typedLogin == null && keepOn) prefs.noteSignIn("Signed in on Lightning Bolt's page; that login wasn't saved")
                     showLogin = false
+                    if (prefs.signInIssue in listOf("failed", "bio", "blocked")) prefs.updateSignInIssue(null)   // whatever it was, it's over
                     commitTypedLogin()                 // signed in by hand → keep the saved login current (before the sign-out flag clears)
                     prefs.signedOut = false
                     refresh()
@@ -345,6 +361,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun autoSignInIfDue(): Boolean {
         if (prefs.signedOut) return false
         if (System.currentTimeMillis() - lastAutoTry < 120_000) return false
+        if (prefs.signInIssue == "blocked") return false     // LB turned it away: only a tap tries again
         lastAutoTry = System.currentTimeMillis()
         return autoLoginAndLoad()
     }
@@ -356,40 +373,71 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * wrong passwords can lock the account) until a new one is saved — typed by hand on LB's page, or in More.
      */
     suspend fun autoLoginAndLoad(): Boolean {
-        if (demo) return false
+        if (demo || autoSigningIn) return false            // one at a time
         val ctx = getApplication<Application>()
         val bio = prefs.biometricLogin && LBCreds.biometricsAvailable(ctx)
         // After an explicit sign-out, silent "keep me signed in" must not log the previous person back in on a
         // shared phone — only a biometric match (tapped "Sign in") may.
         val plain = prefs.keepSignedIn && !prefs.signedOut
-        if (!bio && !plain) return false
         if (prefs.signInIssue == "rejected") return false
+        if (prefs.biometricLogin && !bio && !plain) {      // say so, don't just fall through to LB's page
+            prefs.updateSignInIssue("bio"); prefs.noteSignIn("Fingerprint / face unlock wasn't available"); return false
+        }
+        if (!bio && !plain) return false
         autoSigningIn = true
         try { return autoLoginInner(ctx, bio) } finally { autoSigningIn = false }
     }
 
     private suspend fun autoLoginInner(ctx: Application, bio: Boolean): Boolean {
         Log.i(WB_LOG, "auto sign-in: start")
-        val c = LBCreds.load(ctx)
-        if (c == null) {                                   // e.g. restored onto a new phone → the switches must show off
-            LBCreds.clear(ctx); prefs.updateBiometricLogin(false); prefs.updateKeepSignedIn(false)
-            prefs.updateSignInIssue("missing"); return false
+        val c = when (val l = LBCreds.load(ctx)) {
+            is LBCreds.Loaded.Creds -> l
+            LBCreds.Loaded.Unreadable -> {                 // keep it saved; the next try reads it again
+                prefs.updateSignInIssue("failed"); prefs.noteSignIn("The saved login couldn't be read"); return false
+            }
+            LBCreds.Loaded.Missing -> {                    // e.g. restored onto a new phone → the switches must show off
+                LBCreds.clear(ctx); prefs.updateBiometricLogin(false); prefs.updateKeepSignedIn(false)
+                prefs.updateSignInIssue("missing"); prefs.noteSignIn("No saved login on this phone"); return false
+            }
         }
-        if (bio && biometricPrompt?.invoke("Sign in to Lightning Bolt") != true) { bioDeclined = true; return false }   // asked again next open
-        if (LBCreds.savedUsername(ctx) == null) LBCreds.rememberUsername(ctx, c.first)   // saved before build 14
+        if (bio) when (biometricPrompt?.invoke("Sign in to Lightning Bolt") ?: LBCreds.Check.NOT_READY) {
+            LBCreds.Check.OK -> {}
+            LBCreds.Check.CLOSED -> { bioDeclined = true; prefs.noteSignIn("Fingerprint / face unlock was closed"); return false }   // asked again next open
+            LBCreds.Check.NOT_READY -> { lastAutoTry = 0L; prefs.noteSignIn("The phone wasn't ready to ask"); return false }
+            LBCreds.Check.LOCKED, LBCreds.Check.UNAVAILABLE -> {
+                bioDeclined = true
+                prefs.updateSignInIssue("bio"); prefs.noteSignIn("Fingerprint / face unlock wasn't available"); return false
+            }
+        }
+        if (LBCreds.savedUsername(ctx) == null) LBCreds.rememberUsername(ctx, c.username)   // saved before build 14
         waitForWebViewIdle()                               // don't navigate under a running refresh
-        when (source.autoSignIn(c.first, c.second)) {
-            LBWebSource.SignInResult.REJECTED -> { prefs.updateSignInIssue("rejected"); showLogin = true; return false }
+        var answer = source.autoSignIn(c.username, c.password)
+        if (answer == LBWebSource.SignInResult.NO_ANSWER) {   // nothing came back: once more (never after LB has answered)
+            if (!lbReachable()) { offline = true; return false }   // no signal, not a sign-in problem
+            delay(3_000)
+            source.waitForPage()
+            answer = if (source.isLoggedIn()) LBWebSource.SignInResult.OK else source.autoSignIn(c.username, c.password)
+        }
+        when (answer) {
+            LBWebSource.SignInResult.REJECTED -> {
+                prefs.updateSignInIssue("rejected"); prefs.noteSignIn("Lightning Bolt refused the saved password"); showLogin = true; return false
+            }
+            LBWebSource.SignInResult.BLOCKED -> {          // turned away, reason unknown: not resent until you tap
+                prefs.updateSignInIssue("blocked"); prefs.noteSignIn("Lightning Bolt turned the sign-in away"); return false
+            }
+            LBWebSource.SignInResult.NO_ANSWER -> {
+                if (!lbReachable()) { offline = true; return false }
+                prefs.updateSignInIssue("failed"); prefs.noteSignIn("No answer from Lightning Bolt"); return false
+            }
             LBWebSource.SignInResult.FAILED -> {
-                if (!lbReachable()) { offline = true; return false }   // no signal, not a sign-in problem
-                prefs.updateSignInIssue("failed"); return false
+                prefs.updateSignInIssue("failed"); prefs.noteSignIn("Lightning Bolt had a problem (${source.lastSignInStatus})"); return false
             }
             LBWebSource.SignInResult.OK -> {}
         }
         repeat(15) {                                       // wait up to ~15s for the session to show
             delay(1_000)
             if (source.isLoggedIn()) {
-                Log.i(WB_LOG, "auto sign-in: signed in")
+                prefs.noteSignIn("Signed back in automatically")
                 loggedIn = true; showLogin = false
                 prefs.updateSignInIssue(null); prefs.updateLastAutoSignIn(System.currentTimeMillis())
                 prefs.signedOut = false
@@ -399,7 +447,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 return true
             }
         }
-        Log.i(WB_LOG, "auto sign-in: no session after 15 s")
+        prefs.noteSignIn("Signed in, but Lightning Bolt's page didn't open")
         prefs.updateSignInIssue("failed")
         return false
     }
@@ -412,14 +460,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun commitTypedLogin() {
         val t = typedLogin ?: return
         typedLogin = null
-        if (prefs.signedOut || !(prefs.biometricLogin || prefs.keepSignedIn)) return
-        val ctx = getApplication<Application>()
-        val saved = LBCreds.savedUsername(ctx)
-        if (saved != null && !saved.equals(t.first, ignoreCase = true)) return
-        if (LBCreds.save(ctx, t.first, t.second) == null) {
-            prefs.updateSignInIssue(null)
-            Log.i(WB_LOG, "typed login saved for keep-me-signed-in")
+        if (prefs.signedOut || !keepOn) return
+        val saved = LBCreds.savedUsername(getApplication())
+        if (saved != null && !saved.equals(t.first, ignoreCase = true)) {
+            prefs.noteSignIn("Signed in by hand with another username")
+            heldLogin = t; offerToSaveLogin = t.first        // ask; never replaced without a yes
+            return
         }
+        saveTyped(t.first, t.second)
     }
 
     /**
@@ -430,6 +478,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!loggedIn || demo) return
         if (!pathUp || offline) return                         // no connection ≠ signed out: keep the session
         Log.i(WB_LOG, "session lost — signing back in")
+        if (keepOn) prefs.noteSignIn("Lightning Bolt signed you out")
         loggedIn = false
         source.loadLogin()
         viewModelScope.launch { detectLoginLoop() }
@@ -439,8 +488,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun signIn() {
         viewModelScope.launch {
             if (offline) { reconnect(); if (offline) return@launch }
+            if (autoSigningIn) return@launch                          // already on it
             if (prefs.signInIssue == "rejected") { showLogin = true; return@launch }   // sign in by hand → saves the new one
-            if (!autoLoginAndLoad()) showLogin = true
+            if (!autoLoginAndLoad() && !offline && !loggedIn) showLogin = true
         }
     }
 
@@ -487,6 +537,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loggedIn = false; showLogin = true
         // An explicit sign-out stays signed out: no silent auto-login for the next person on this phone.
         prefs.signedOut = true
+        prefs.clearSignInLog(); heldLogin = null; offerToSaveLogin = null
         periodic?.cancel(); periodic = null
         rosterLatest = mutableMapOf(); offByDay = emptyMap()
         pickedUp = emptyList(); myPostNotes = emptyMap(); demoPosts = emptyList(); recentlyTaken = emptyList()
@@ -509,7 +560,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun onForeground() {
         if (!didFirstActivate) { didFirstActivate = true; startPeriodic(); return }
-        bioDeclined = false                                 // reopened → the fingerprint / face check may be asked again
         if (!loggedIn && !demo && started) viewModelScope.launch { autoSignInIfDue() }   // signed out while away → back in
         if (loggedIn) {
             viewModelScope.launch {
@@ -537,7 +587,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         startPeriodic()
     }
 
-    fun onBackground() { periodic?.cancel(); periodic = null }
+    fun onBackground() {
+        periodic?.cancel(); periodic = null
+        bioDeclined = false                                 // reopened → the fingerprint / face check may be asked again
+    }
 
     private val isStale: Boolean
         get() {

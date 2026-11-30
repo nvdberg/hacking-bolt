@@ -64,6 +64,12 @@ struct ContentView: View {
             }
         }
         .task { await model.start() }
+        .alert("Save this login?", isPresented: Binding(get: { model.offerToSaveLogin != nil }, set: { if !$0 { model.offerToSaveLogin = nil } })) {
+            Button("Save") { model.answerSaveLogin(true) }
+            Button("Not now", role: .cancel) { model.answerSaveLogin(false) }
+        } message: {
+            Text("You signed in as \(model.offerToSaveLogin ?? ""), which isn't the login Keep me signed in has saved. Save this one instead?")
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.onForeground() } else if phase == .background { model.onBackground() }
         }

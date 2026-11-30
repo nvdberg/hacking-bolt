@@ -1,0 +1,4 @@
+- Keep me signed in: steadier automatic sign-in
+- Pool banner says why when it can't sign you in
+- Keep me signed in: new Recent sign-ins list
+- Signed in with a different username: asks before saving it

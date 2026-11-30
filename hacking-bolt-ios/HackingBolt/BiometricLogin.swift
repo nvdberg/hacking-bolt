@@ -27,7 +27,7 @@ enum LBCreds {
             kSecReturnAttributes as String: true
         ]
         let s = SecItemCopyMatching(q as CFDictionary, nil)
-        return s == errSecSuccess || s == errSecInteractionNotAllowed        // exists (the latter = present but locked)
+        return s != errSecItemNotFound        // only a plain "not there" means gone; locked or briefly unreadable = still saved
     }
 
     /// True only if this device can actually do a biometric check (Face ID / Touch ID enrolled).
@@ -74,12 +74,19 @@ enum LBCreds {
         return s == errSecSuccess ? nil : "Couldn't save (error \(s))."
     }
 
-    enum Loaded { case creds(username: String, password: String), cancelled, missing }
+    enum Loaded {
+        case creds(username: String, password: String)
+        case cancelled(matched: Bool)      // dismissed (true = no mismatch, just closed) or the face/finger wasn't matched
+        case notReady                      // the phone couldn't ask right now (locked, app not in front) — not a "no"
+        case missing                       // nothing is saved
+        case unreadable(Int32)             // something is saved but couldn't be read just now — never erased for this
+    }
 
     /// Read the credentials. If they were saved in biometric mode this TRIGGERS the Face ID / Touch ID prompt
     /// (`reason` is shown in it); if saved as "Keep me signed in" it returns silently while the device is
     /// unlocked. `.cancelled` = the user dismissed or failed the biometric check; `.missing` = nothing usable is
-    /// stored (new phone / restored backup, or Face ID was changed, which makes iOS void a .biometryCurrentSet item).
+    /// stored (new phone / restored backup, or Face ID was changed, which makes iOS void a .biometryCurrentSet item);
+    /// any other answer is `.unreadable` / `.notReady` and leaves the saved login alone (build 122).
     static func load(reason: String) async -> Loaded {
         let q: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -92,10 +99,15 @@ enum LBCreds {
             DispatchQueue.global().async {
                 var out: CFTypeRef?
                 let s = SecItemCopyMatching(q as CFDictionary, &out)
-                if s == errSecUserCanceled || s == errSecAuthFailed || s == errSecInteractionNotAllowed {
-                    cont.resume(returning: .cancelled); return
+                switch s {
+                case errSecSuccess: break
+                case errSecUserCanceled: cont.resume(returning: .cancelled(matched: true)); return
+                case errSecAuthFailed: cont.resume(returning: .cancelled(matched: false)); return
+                case errSecInteractionNotAllowed, errSecNotAvailable: cont.resume(returning: .notReady); return
+                case errSecItemNotFound: cont.resume(returning: .missing); return
+                default: cont.resume(returning: .unreadable(s)); return
                 }
-                guard s == errSecSuccess, let data = out as? Data,
+                guard let data = out as? Data,
                       let str = String(data: data, encoding: .utf8) else { cont.resume(returning: .missing); return }
                 let parts = str.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
                 guard parts.count == 2 else { cont.resume(returning: .missing); return }

@@ -229,6 +229,18 @@ struct PoolView: View {
         (Calendar.current.isDateInToday(t) ? Self.updatedTimeF : Self.updatedDayF).string(from: t)
     }
 
+    /// Says why you're signed out when the app knows (Keep me signed in).
+    private var signInBannerText: String {
+        switch model.signInIssue {
+        case "rejected": return "Lightning Bolt refused the saved password — tap to sign in"
+        case "blocked":  return "Lightning Bolt turned the sign-in away — tap to try again"
+        case "failed":   return "Couldn't sign you back in — tap to try again"
+        case "bio":      return "\(LBCreds.biometryName) isn't available right now — tap to try again"
+        case "missing":  return "No saved login on this phone — tap to sign in"
+        default:         return "Showing saved shifts — tap to sign in and update"
+        }
+    }
+
     @ViewBuilder private var signInBanner: some View {
         if model.autoSigningIn {
             HStack(spacing: 8) {
@@ -242,7 +254,7 @@ struct PoolView: View {
         Button { model.signIn() } label: {
             HStack(spacing: 8) {
                 Image(systemName: "person.crop.circle.badge.exclamationmark")
-                Text("Showing saved shifts — tap to sign in and update").font(.caption.weight(.semibold))
+                Text(signInBannerText).font(.caption.weight(.semibold)).multilineTextAlignment(.leading)
                 Spacer()
             }
             .foregroundStyle(Theme.accent).padding(.horizontal, 14).padding(.vertical, 9)

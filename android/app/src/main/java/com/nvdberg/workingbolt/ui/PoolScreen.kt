@@ -193,7 +193,14 @@ fun PoolScreen(vm: AppViewModel, prefs: Prefs) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "Showing saved shifts — tap to sign in and update",
+                    when (vm.signInIssue) {                 // says why you're signed out when the app knows
+                        "rejected" -> "Lightning Bolt refused the saved password — tap to sign in"
+                        "blocked" -> "Lightning Bolt turned the sign-in away — tap to try again"
+                        "failed" -> "Couldn't sign you back in — tap to try again"
+                        "bio" -> "Fingerprint / face unlock isn't available right now — tap to try again"
+                        "missing" -> "No saved login on this phone — tap to sign in"
+                        else -> "Showing saved shifts — tap to sign in and update"
+                    },
                     fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.accent,
                 )
             }

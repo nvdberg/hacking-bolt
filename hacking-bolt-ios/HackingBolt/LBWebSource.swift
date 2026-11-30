@@ -37,7 +37,10 @@ final class LBWebSource: NSObject, ObservableObject {
     func loadLogin() { webView.load(URLRequest(url: Self.loginURL)) }
 
     /// How an automatic sign-in went.
-    enum SignInResult { case ok, rejected, failed }
+    /// `rejected` = LB says the password is wrong (401). `blocked` = LB turned the request away for some other reason
+    /// (403): not proof of a wrong password, but not something to keep resending either. `noAnswer` = the request
+    /// never got an answer. `failed` = LB answered with something else (its own trouble).
+    enum SignInResult { case ok, rejected, blocked, noAnswer, failed(Int) }
 
     /// Opt-in auto sign-in: send the saved login straight to LB's own sign-in endpoint (`POST /api/v1/login`,
     /// exactly what its LOGIN button does), then open the page LB points to. Filling the form failed whenever
@@ -45,10 +48,12 @@ final class LBWebSource: NSObject, ObservableObject {
     /// answers plainly — 200 signed in, 401 the saved password was refused. The password goes in as a call
     /// argument in the app's own script world (never into the page's source) and only to lblite.
     func autoSignIn(username: String, password: String) async -> SignInResult {
+        await waitForPage()                                  // a page still loading would kill the request
         if webView.url?.host != Self.loginURL.host { await load(Self.loginURL) }
         let js = """
         try {
-          const r = await fetch('/api/v1/login', {method: 'POST', credentials: 'include',
+          const c = new AbortController(); setTimeout(() => c.abort(), 30000);
+          const r = await fetch('/api/v1/login', {method: 'POST', credentials: 'include', signal: c.signal,
             headers: {'Accept': 'application/json', 'Content-Type': 'application/json'},
             body: JSON.stringify({login_name: u, login_pwd: p})});
           let j = {}; try { j = await r.json(); } catch (e) {}
@@ -59,7 +64,7 @@ final class LBWebSource: NSObject, ObservableObject {
                                                           in: nil, contentWorld: .defaultClient)) as? String
         struct Answer: Decodable { let status: Int; let url: String }
         guard let d = raw?.data(using: .utf8), let r = try? JSONDecoder().decode(Answer.self, from: d) else {
-            hbLog.log("autoSignIn: no answer"); return .failed
+            hbLog.log("autoSignIn: no answer"); return .noAnswer
         }
         hbLog.log("autoSignIn: status \(r.status, privacy: .public)")
         switch r.status {
@@ -67,9 +72,16 @@ final class LBWebSource: NSObject, ObservableObject {
             let next = URL(string: r.url, relativeTo: Self.loginURL)?.absoluteURL
             await load(next.flatMap { $0.host?.hasSuffix("lightning-bolt.com") == true ? $0 : nil } ?? Self.loginURL)
             return .ok
-        case 401, 403: return .rejected
-        default: return .failed
+        case 401: return .rejected
+        case 403: return .blocked
+        case 0:   return .noAnswer
+        default:  return .failed(r.status)
         }
+    }
+
+    /// Wait (up to 10 s) for a page that's still loading to settle.
+    func waitForPage() async {
+        for _ in 0..<40 where webView.isLoading { try? await Task.sleep(nanoseconds: 250_000_000) }
     }
 
     /// Is a session Bearer captured in the page right now? (No token after a harvest = LB signed us out.)
@@ -90,7 +102,8 @@ final class LBWebSource: NSObject, ObservableObject {
         if (u && p && u.value && p.value) window.webkit.messageHandlers.lbLogin.postMessage({u: u.value, p: p.value});
       } catch(e){} }
       document.addEventListener('click', function(e){ var t = e.target;
-        if (t && t.closest && t.closest('#submit_button, .login-button')) grab(); }, true);
+        if (t && t.closest && t.closest('#submit_button, .login-button, button[type=submit], input[type=submit]')) grab(); }, true);
+      document.addEventListener('submit', function(){ grab(); }, true);
       document.addEventListener('keydown', function(e){ var t = e.target;
         if (e.key === 'Enter' && t && (t.id === 'login_pwd' || t.id === 'login_name')) grab(); }, true);
     })();
@@ -632,9 +645,15 @@ final class LBWebSource: NSObject, ObservableObject {
     // MARK: - WKWebView helpers
 
     private func load(_ url: URL) async {
+        let older = navDone; navDone = nil; older?()         // a newer load takes over: the earlier wait ends, never hangs
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
-            navDone = { c.resume() }
+            var done = false
+            let finish = { if !done { done = true; c.resume() } }
+            navDone = finish
             webView.load(URLRequest(url: url))
+            Task { @MainActor in                             // safety net: no page load is waited for longer than 45 s
+                try? await Task.sleep(nanoseconds: 45_000_000_000); finish()
+            }
         }
     }
 
@@ -688,7 +707,25 @@ extension LBWebSource: WKNavigationDelegate {
         Task { @MainActor in let cb = self.navDone; self.navDone = nil; cb?() }
     }
     nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        loadFailed(error)
+    }
+    /// A page that fails before anything arrives (no signal, server down) — nobody was told, so the wait never ended.
+    nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        loadFailed(error)
+    }
+    nonisolated private func loadFailed(_ error: Error) {
+        let e = error as NSError
+        // "cancelled" / "interrupted" = another page took its place; that page's own finish ends the wait.
+        if (e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled) || (e.domain == "WebKitErrorDomain" && e.code == 102) { return }
         Task { @MainActor in let cb = self.navDone; self.navDone = nil; cb?() }
+    }
+    /// iOS dropped the hidden page (memory): end any wait and bring the page back so sign-in has something to work with.
+    nonisolated func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        Task { @MainActor in
+            hbLog.log("web page dropped by iOS")
+            let cb = self.navDone; self.navDone = nil; cb?()
+            if UIApplication.shared.applicationState == .active { self.loadLogin() }
+        }
     }
 }
 

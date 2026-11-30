@@ -68,14 +68,14 @@ import kotlinx.coroutines.launch
 
 // A FragmentActivity because the system fingerprint / face prompt (androidx.biometric) needs one to attach to.
 class MainActivity : FragmentActivity() {
-    private var bioPrompt: (suspend (String) -> Boolean)? = null
+    private var bioPrompt: (suspend (String) -> LBCreds.Check)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // The view model has no window of its own → hand it the prompt for biometric auto sign-in.
         val vm = ViewModelProvider(this)[AppViewModel::class.java]
-        val prompt: suspend (String) -> Boolean = { reason -> LBCreds.authenticate(this, reason) }
+        val prompt: suspend (String) -> LBCreds.Check = { reason -> LBCreds.authenticate(this, reason) }
         bioPrompt = prompt
         vm.biometricPrompt = prompt
         setContent {
@@ -138,6 +138,17 @@ private fun RootScreen(vm: AppViewModel = viewModel()) {
 
         // The branded opening moment, over everything, while login + first sync spin up underneath.
         if (showSplash) LaunchScreen { showSplash = false }
+    }
+
+    // Signed in by hand with another username: ask before it replaces the saved login.
+    vm.offerToSaveLogin?.let { user ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { vm.answerSaveLogin(false) },
+            title = { Text("Save this login?") },
+            text = { Text("You signed in as $user, which isn't the login Keep me signed in has saved. Save this one instead?") },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.answerSaveLogin(true) }) { Text("Save") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { vm.answerSaveLogin(false) }) { Text("Not now") } },
+        )
     }
 }
 

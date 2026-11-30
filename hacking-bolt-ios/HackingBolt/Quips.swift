@@ -540,6 +540,8 @@ struct FaceIDLoginView: View {
     @State private var showCredSheet = false
     @State private var pendingBiometric = true      // which mode the sheet is collecting credentials for
 
+    private static let logDate: DateFormatter = { let f = DateFormatter(); f.dateFormat = "MMM d, HH:mm"; return f }()
+
     private func toggle(biometric: Bool) -> Binding<Bool> {
         Binding(get: { biometric ? faceIDOn : keepOn },
                 set: { on in
@@ -553,6 +555,8 @@ struct FaceIDLoginView: View {
         switch model.signInIssue {
         case "rejected": return "Lightning Bolt didn't accept the saved password — changed it lately? Sign in once by hand and the app saves the new one (or turn this off and on again)."
         case "missing":  return "The saved login isn't on this phone any more (new phone, or \(LBCreds.biometryName) was changed). Turn it on again to keep signing in."
+        case "blocked":  return "Lightning Bolt turned the sign-in away without saying the password is wrong. Tap the banner in the Pool to try again."
+        case "bio":      return "\(LBCreds.biometryName) wasn't available. Lock the phone, unlock it with the passcode, then open the app again."
         case "failed":   return "Couldn't sign you back in last time — the app keeps trying while it's open, and again when you next open it."
         default: break
         }
@@ -575,6 +579,19 @@ struct FaceIDLoginView: View {
                 Text("Lightning Bolt signs you out about once a week, and whenever your password changes. This saves your Lightning Bolt login on this phone only (never sent anywhere, not in iCloud) and signs you straight back in. With \(bioName) asks for your face first; without, anyone holding your unlocked phone could open the app signed in. Pick one — turning one on turns the other off. Turn it off to erase the saved login.")
             }
             if let status { Section("Status") { Text(status).font(.callout) } }
+            if (faceIDOn || keepOn) && !model.signInLog.isEmpty {
+                Section {
+                    ForEach(model.signInLog, id: \.self) { line in
+                        let parts = line.split(separator: "|", maxSplits: 1).map(String.init)
+                        if parts.count == 2, let t = TimeInterval(parts[0]) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(Self.logDate.string(from: Date(timeIntervalSince1970: t))).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                Text(parts[1]).font(.callout)
+                            }
+                        }
+                    }
+                } header: { Text("Recent sign-ins") } footer: { Text("Kept on this phone only.") }
+            }
         }
         .navigationTitle("Keep me signed in").navigationBarTitleDisplayMode(.inline)
         .onAppear {
