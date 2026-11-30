@@ -293,7 +293,14 @@
   }
   function sessClear() { try { sessionStorage.removeItem(SESS_KEY); localStorage.removeItem(SESS_KEY); } catch (e) {} }
   const sessKeys = (k, keep) => ({ t: k.t, rt: k.rt, exp: Date.now() + Math.max(60, (k.exp || 3600) - 120) * 1000, keep: !!keep });
-  const relay = body => fetch(RELAY, { method: 'POST', headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + SUPA_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  // Every read and sign-in has a time limit (the relay's own is 60 s), so one lost answer can't leave the page waiting
+  // for good. Writes have none: giving up on one wouldn't say whether Lightning Bolt did it.
+  const RELAY_MS = 75000;
+  const relay = body => {
+    const init = { method: 'POST', headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + SUPA_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+    if (!(body.op === 'api' && body.m === 'POST') && window.AbortSignal && AbortSignal.timeout) init.signal = AbortSignal.timeout(RELAY_MS);
+    return fetch(RELAY, init);
+  };
   let renewing = null;
   // Swap the refresh key for fresh keys. true = renewed, false = the sign-in has ended; throws when offline.
   function relayRenew(used) {
@@ -599,7 +606,11 @@
     calSyncing = false;
     if (changed) { saveCals(); rerender(true); }
   }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && host.style.display !== 'none') syncCals(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || host.style.display === 'none') return;
+    syncCals();
+    if (!DEMO && (!S.loaded || Date.now() - (S.loadedAt || 0) > 3 * 60 * 1000)) refresh();      // back on this tab: current straight away
+  });
 
   // date → [{ cal, ev }] for the calendars you have switched on (multi-day events land on every day)
   function calByDate() {
@@ -1803,7 +1814,9 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
   function renderMain() {
     if (!S.loaded) {
       return header('Working-Bolt', '') + `<div class="view"><div class="loading">${ICON}<b style="color:var(--ink);font-size:15px">${S.status === 'error' ? 'Couldn’t read your schedule' : 'Reading your schedule from Lightning Bolt…'}</b>
-        ${S.status === 'error' ? `<div style="max-width:420px">${S.note}</div>` : '<div class="bar"><i></i></div><div>A few seconds. Nothing changes in Lightning Bolt unless you confirm it.</div>'}</div></div>`;
+        ${S.status === 'error' ? `<div style="max-width:420px">${S.note}</div>` : '<div class="bar"><i></i></div><div>A few seconds. Nothing changes in Lightning Bolt unless you confirm it.</div>'
+          + (S.slow ? '<div style="max-width:420px">This is taking longer than usual.</div>' : '')}
+        ${!LB_HOST && (S.slow || S.status === 'error') ? '<button class="chipbtn primary" data-act="retry">Try again</button>' : ''}</div></div>`;
     }
     if (S.tab === 'today') return viewToday();
     if (S.tab === 'mine') return viewMine();
@@ -4004,7 +4017,8 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
   }
   async function keepLoad() {
     const b = store.get('keepBlob', null); if (!b) return null;
-    const key = b.mode === 'bio' ? await prfKey(await prfGet(unb64(b.cred), unb64(b.salt))) : await idb('get');
+    const key = b.mode === 'bio' ? await prfKey(await prfGet(unb64(b.cred), unb64(b.salt)))
+      : await Promise.race([idb('get'), new Promise(r => setTimeout(r, 10000, null))]);             // Safari's storage can fail to answer
     if (!key) return null;
     return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(b.iv) }, key, unb64(b.ct))));
   }
@@ -4706,6 +4720,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
     if (a === 'whoflip') { S.whoFlip = !S.whoFlip; store.set('whoFlip', S.whoFlip); flash(S.whoFlip ? 'Scrolling now pulls the days like dragging a page.' : 'Scrolling now moves forward through the days.'); return rerender(true); }
     if (a === 'whodocs') { S.whoDocs = !S.whoDocs; store.set('whoDocs', S.whoDocs); return rerender(true); }
     if (a === 'refresh') return refresh();
+    if (a === 'retry') return location.reload();
     if (a === 'design') return dzToggle();
     if (a === 'close') return hide();
     if (a === 'keys') { e.stopPropagation(); return root.querySelector('.keys').classList.toggle('on'); }
@@ -4857,14 +4872,15 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
     AUTH = ''; host.style.display = 'none'; document.documentElement.style.overflow = prevOverflow;
     try { if (window.WB_PAGE && WB_PAGE.signedOut) WB_PAGE.signedOut(msg); } catch (e) {}
   }
-  function show() { host.style.display = ''; document.documentElement.style.overflow = 'hidden'; syncCals(); if (!DEMO && S.loaded && Date.now() - (S.loadedAt || 0) > 10 * 60 * 1000) refresh(); }
+  function show() { host.style.display = ''; document.documentElement.style.overflow = 'hidden'; syncCals(); if (!DEMO && (!S.loaded || Date.now() - (S.loadedAt || 0) > 10 * 60 * 1000)) refresh(); }
   window.__WB = { show, hide };
 
   // ───────────────────────────── load ─────────────────────────────
   function stampNow() { return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(new Date()); }
   async function refresh() {
     if (S.status === 'loading') return;
-    S.status = 'loading'; S.note = ''; rerender(true);
+    S.status = 'loading'; S.note = ''; S.slow = false; rerender(true);
+    const slow = setTimeout(() => { if (S.status === 'loading' && !S.loaded) { S.slow = true; rerender(true); } }, 20000);
     try {
       if (RELAYED) {
         if (!(await relayAuth())) throw Object.assign(new Error('session'), { session: true });
@@ -4875,7 +4891,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
       S.mine = d.mine; S.open = d.open; if (d.group) S.group = d.group; S.requests = d.requests;
       if (!S.me) S.me = (S.group.find(g => g.emp === S.emp) || S.mine[0] || {}).doc || S.relayName || '';
       derive();
-      S.loaded = true; S.loadedAt = Date.now(); S.status = 'ok'; S.updated = stampNow();
+      S.loaded = true; S.loadedAt = Date.now(); S.status = 'ok'; S.slow = false; S.updated = stampNow();
       loadTaken(); loadSwapNotes(); loadNotOffered(); loadMyPickups();
       if (!d.group) S.note = 'Who’s On didn’t load this time — refresh to try again.';
     } catch (err) {
@@ -4887,7 +4903,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
         : err && err.session
         ? 'Lightning Bolt’s session in this tab has ended. Sign in to Lightning Bolt again (Esc to go back), then click the Working-Bolt bookmark.'
         : (navigator.onLine === false ? 'No connection — showing what was read last. Refresh when you’re back online.' : 'Lightning Bolt didn’t answer. Refresh to try again.');
-    }
+    } finally { clearTimeout(slow); }
     rerender(true);
   }
 

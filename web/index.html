@@ -197,7 +197,7 @@ footer{margin-top:56px;color:var(--faint);font-size:13px}
     var s = document.createElement('script'); s.src = base + 'wb.js?v=' + (m === 'demo' ? Date.now() : Math.floor(Date.now() / 36e5)); document.body.appendChild(s);
   }
   document.getElementById('demo').addEventListener('click', function () {
-    if (mode === 'live') { location.href = location.pathname + '?demo'; return; }
+    if (mode && mode !== 'demo') { location.href = location.pathname + '?demo'; return; }
     window.WB_DEMO = 1;
     var tm = /[?&]tab=(\w+)/.exec(location.search); if (tm) window.WB_TAB = tm[1];
     if (window.__WB && window.__WB.show) return window.__WB.show();
@@ -226,15 +226,15 @@ footer{margin-top:56px;color:var(--faint);font-size:13px}
     if (mode) { location.href = location.pathname; return; }       // a sample or ended session is loaded: start clean
     window.WB_RELAY = 1; load('live');
   }
-  window.WB_PAGE = { closed: function () { state(); }, signedOut: function (msg) { state(msg); if (msg) el('su').focus(); } };
+  window.WB_PAGE = { closed: function () { state(); }, signedOut: function (msg) { mode = 'ended'; state(msg); if (msg) el('su').focus(); } };
   el('open').addEventListener('click', openLive);
-  el('so').addEventListener('click', function () { sessClear(); if (mode === 'live') { location.href = location.pathname; return; } state('Signed out.'); });
+  el('so').addEventListener('click', function () { sessClear(); if (mode) { location.href = location.pathname; return; } state('Signed out.'); });
   el('sf').addEventListener('submit', function (e) {
     e.preventDefault();
     var u = el('su').value.trim(), p = el('spw').value, keep = el('sk').checked, b = el('sb');
     if (!u || !p) return;
     b.disabled = true; b.textContent = 'Signing in…'; sayS('ss', '');
-    fetch(RELAY, { method: 'POST', headers: { apikey: RKEY, authorization: 'Bearer ' + RKEY, 'content-type': 'application/json' }, body: JSON.stringify({ op: 'login', u: u, p: p }) })
+    fetch(RELAY, { method: 'POST', headers: { apikey: RKEY, authorization: 'Bearer ' + RKEY, 'content-type': 'application/json' }, body: JSON.stringify({ op: 'login', u: u, p: p }), signal: window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(75000) : undefined })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { r: r, j: j }; }); })
       .then(function (x) {
         el('spw').value = '';
