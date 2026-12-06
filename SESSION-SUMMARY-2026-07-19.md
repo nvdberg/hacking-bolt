@@ -84,7 +84,7 @@ xcrun altool --upload-app -f <ipa> -t ios --apiKey VHUC7XW3Y6 --apiIssuer b24cf1
 - **External — "Colleagues":** build 1.0(3) **submitted for Beta App Review**; **public link `https://testflight.apple.com/join/9ThGvNv3`** (tester cap 100). Link goes live only after approval.
 
 **Test Information / review strategy:**
-- Beta App Description, feedback email (`nicolaasvanderberg2@gmail.com`), reviewer contact (Nicolaas van der Berg / phone 13063514801) filled.
+- Beta App Description, feedback email (`[an email address]`), reviewer contact (Nicolaas van der Berg / phone 13063514801) filled.
 - **"Sign-in required" left UNCHECKED** (both Test Info and the submission) — reviewer can't get hospital credentials, so **demo mode covers them**. Review notes + "What to Test" both **lead with "tap Explore with sample data."**
 
 **Testers (Working-Bolt):** Adele, Pieter, Hennie, Matt, Aivars.
@@ -98,7 +98,7 @@ xcrun altool --upload-app -f <ipa> -t ios --apiKey VHUC7XW3Y6 --apiIssuer b24cf1
 ---
 
 ## Env / access facts
-- Apple/dev login username: **nicolaasvanderberg@gmail.com** (NO "2"). Contact/feedback email: nicolaasvanderberg2@gmail.com.
+- Apple/dev login username: **[an email address]** (NO "2"). Contact/feedback email: [an email address].
 - App is **not in git** — lives in Dropbox at `hacking-bolt-ios/`. XcodeGen (`project.yml` → `xcodegen generate`).
 - Signed `.ipa`s archived at `LigthningBolt/dist/`.
 

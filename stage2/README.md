@@ -27,7 +27,7 @@ has that layout). Create a **private** repo on GitHub and push this folder to it
 Repo → **Settings → Secrets and variables → Actions → New repository secret**. Add three:
 | Name | Value |
 |---|---|
-| `LB_USER` | your Lightning Bolt username (`nicolaasvanderberg@gmail.com`) |
+| `LB_USER` | your Lightning Bolt username (`you@example.com`) |
 | `LB_PASS` | your Lightning Bolt password |
 | `NTFY_TOPIC` | the ntfy topic from Step 1 |
 
@@ -48,7 +48,7 @@ It then refreshes itself every ~30 min and pushes to your phone on new pickable 
 cd stage2
 npm install
 npx playwright install chromium
-LB_USER='nicolaasvanderberg@gmail.com' LB_PASS='••••••' NTFY_TOPIC='your-topic' node run.mjs
+LB_USER='you@example.com' LB_PASS='••••••' NTFY_TOPIC='your-topic' node run.mjs
 ```
 Then look at `site/shifts.json` and the console output.
 
