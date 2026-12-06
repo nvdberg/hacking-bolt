@@ -106,7 +106,7 @@ object DoctorRoster {
                 byDate = byDate + rows.groupBy { it.date }            // only dates the server returned
                 val all = byDate.values.flatten()
                 val f = file
-                if (f != null) withContext(Dispatchers.IO) { runCatching { f.writeText(json.encodeToString(all)) } }
+                if (f != null) withContext(Dispatchers.IO) { runCatching { com.nvdberg.workingbolt.data.writeAtomically(f, json.encodeToString(all)) } }
             } finally {
                 inflight.remove(month)
             }

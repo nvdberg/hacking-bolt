@@ -95,7 +95,7 @@ object CafeteriaStore {
         if (p.isEmpty()) return
         pages = p
         val f = file ?: return
-        withContext(Dispatchers.IO) { runCatching { f.writeText(json.encodeToString(p)) } }
+        withContext(Dispatchers.IO) { runCatching { com.nvdberg.workingbolt.data.writeAtomically(f, json.encodeToString(p)) } }
     }
 
     class Menu(val day: Supabase.MenuDay, val week: Int, val of: Int)

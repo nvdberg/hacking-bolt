@@ -161,7 +161,9 @@ fun PoolScreen(vm: AppViewModel, prefs: Prefs) {
     val pull = rememberPullToRefreshState()
     if (pull.isRefreshing) {
         LaunchedEffect(Unit) {
-            try { vm.refresh(); vm.loadRecentlyTaken() } finally { pull.endRefresh() }
+            // its own job: leaving the Pool mid-pull no longer cancels the read (which made it look like "no
+            // connection"); and wait for a busy web view instead of silently doing nothing
+            try { vm.viewModelScope.launch { vm.refreshWhenIdle(); vm.loadRecentlyTaken() }.join() } finally { pull.endRefresh() }
         }
     }
 
@@ -911,23 +913,29 @@ private fun computeMonthMap(key: String, mine: List<MyShift>, openDates: Set<Str
 }
 
 /**
- * No / weak signal: the app is showing what it saved and will update by itself once Lightning Bolt answers —
- * it is NOT signed out, so there's nothing to tap.
+ * No / weak signal: the app is showing what it saved and checks again by itself every 20 s (and on a tap) —
+ * it is NOT signed out.
  */
 @Composable
 fun OfflineBanner(vm: AppViewModel) {
     if (!vm.offline || vm.demo) return
     val c = Theme.colors
+    var checking by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth()
             .background(c.muted.copy(alpha = 0.10f))
+            .clickable(enabled = !checking) {
+                checking = true
+                vm.viewModelScope.launch { try { vm.reconnect() } finally { checking = false } }
+            }
             .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(Icons.Filled.WifiOff, contentDescription = null, tint = c.muted, modifier = Modifier.size(16.dp))
+        if (checking) CircularProgressIndicator(color = c.muted, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+        else Icon(Icons.Filled.WifiOff, contentDescription = null, tint = c.muted, modifier = Modifier.size(16.dp))
         Text(
-            "No connection — showing saved shifts. Updates by itself when you're back online.",
+            if (checking) "Checking the connection…" else "Can't reach Lightning Bolt — showing saved shifts. Tap to try again.",
             fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.muted,
         )
     }

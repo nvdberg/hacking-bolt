@@ -50,6 +50,7 @@ data class HarvestResult(
     val me: String,
     val emp: String? = null,      // my emp_id — used to tell "me" apart from colleagues in the roster
     val offersOK: Boolean = true, // false = the open-offer read failed → keep the cached pool
+    val offersMissing: List<String> = emptyList(), // "YYYY-MM" months the open-offer read missed → keep those
 )
 
 /** The group fetch: merged slots plus the years that failed (their cached entries are kept). */
@@ -76,7 +77,11 @@ data class RequestsResult(val ok: Boolean = false, val requests: List<RawRequest
 data class Identity(val emp: String = "", val me: String = "")
 
 @Serializable
-data class OpenOffersResult(val ok: Boolean = false, val pending: List<RawSlot> = emptyList())
+data class OpenOffersResult(
+    val ok: Boolean = false,
+    val pending: List<RawSlot> = emptyList(),
+    val missing: List<String>? = null,   // months ("YYYY-MM") still failed after a retry; absent = none
+)
 
 @Serializable
 data class MyShiftsResult(val ok: Boolean = false, val all: Boolean? = null, val shifts: List<RawSlot> = emptyList())

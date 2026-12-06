@@ -74,19 +74,47 @@ class LBWebSource(context: Context) {
          * window.__lbAuth. That lets us call the same only_pending endpoint the "posted shifts" widget uses,
          * which lists EVERY open swaportunity — Rapid Response included — each with its slot_id. Never leaves
          * the web view; used only to read the user's own authorised data.
+         *
+         * It also watches LB's own sign-in (`POST /api/v1/login`): when LB answers 200, the login it accepted is
+         * handed to the app through the lblite-only `WBLogin` listener, so Keep me signed in always holds the
+         * password that works — however the form was filled or sent (a password manager, Enter, a new login
+         * screen). The app's own automatic sign-in uses the unwrapped fetch (`__wbRawFetch`), so it never
+         * reports itself.
          */
         val TOKEN_CAPTURE_JS = """
             (function(){
               if (window.__lbAuthHook) return; window.__lbAuthHook = 1; window.__lbAuth = '';
+              var LOGIN = /\/api\/v1\/login(\?|${'$'})/;
+              function creds(b){ try {
+                var u = '', p = '';
+                if (typeof b === 'string') {
+                  try { var j = JSON.parse(b); u = j.login_name; p = j.login_pwd; }
+                  catch(e){ var q = new URLSearchParams(b); u = q.get('login_name'); p = q.get('login_pwd'); }
+                } else if (b && b.get) { u = b.get('login_name'); p = b.get('login_pwd'); }
+                return (u && p) ? {u: String(u), p: String(p)} : null;
+              } catch(e){ return null; } }
+              function tell(c){ try { if (c && window.WBLogin) window.WBLogin.postMessage(JSON.stringify({u: c.u, p: c.p})); } catch(e){} }
               try {
-                var os = XMLHttpRequest.prototype.setRequestHeader;
+                var os = XMLHttpRequest.prototype.setRequestHeader, oo = XMLHttpRequest.prototype.open, osd = XMLHttpRequest.prototype.send;
                 XMLHttpRequest.prototype.setRequestHeader = function(k, v){
                   try { if (/^authorization${'$'}/i.test(k) && /bearer/i.test(v)) window.__lbAuth = v; } catch(e){}
                   return os.apply(this, arguments);
                 };
-                if (window.fetch) { var of = window.fetch; window.fetch = function(input, init){
+                XMLHttpRequest.prototype.open = function(m, u){ try { this.__hbM = String(m || ''); this.__hbU = String(u || ''); } catch(e){} return oo.apply(this, arguments); };
+                XMLHttpRequest.prototype.send = function(b){
+                  try { if (/^post${'$'}/i.test(this.__hbM || '') && LOGIN.test(this.__hbU || '')) { var c = creds(b);
+                    if (c) this.addEventListener('load', function(){ if (this.status === 200) tell(c); }); } } catch(e){}
+                  return osd.apply(this, arguments);
+                };
+                if (window.fetch) { var of = window.fetch; window.__wbRawFetch = of; window.fetch = function(input, init){
+                  var c = null;
                   try { var h = init && init.headers; if (h){ var a=(h.get&&h.get('authorization'))||h['Authorization']||h['authorization']; if(a && /bearer/i.test(a)) window.__lbAuth=a; } } catch(e){}
-                  return of.apply(this, arguments);
+                  try { var url = typeof input === 'string' ? input : ((input && input.url) || '');
+                        var m = (init && init.method) || (input && input.method) || 'GET';
+                        if (/^post${'$'}/i.test(m) && LOGIN.test(url)) c = creds(init && init.body); } catch(e){}
+                  var pr = of.apply(this, arguments);
+                  if (c) { try { pr.then(function(r){ if (r && r.status === 200) tell(c); }, function(){}); } catch(e){} }
+                  return pr;
                 }; }
               } catch(e){}
             })();
@@ -147,13 +175,14 @@ class LBWebSource(context: Context) {
             )
         }
         // A login typed by hand on LB's own form is relayed (lblite only) so "Keep me signed in" can save it —
-        // that's how a changed LB password gets picked up without re-entering it in More.
+        // that's how a changed LB password gets picked up without re-entering it in More. The same channel
+        // carries the login LB itself accepted (its own POST /api/v1/login answered 200 — see TOKEN_CAPTURE_JS).
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(this, "WBLogin", setOf("https://$LBLITE_HOST")) { _, message, origin, isMainFrame, _ ->
                 if (!isMainFrame || origin.host != LBLITE_HOST) return@addWebMessageListener
                 val o = runCatching { json.parseToJsonElement(message.data ?: "").jsonObject }.getOrNull()
                     ?: return@addWebMessageListener
-                val u = o["u"]?.jsonPrimitive?.content.orEmpty(); val p = o["p"]?.jsonPrimitive?.content.orEmpty()
+                val u = o["u"]?.jsonPrimitive?.content.orEmpty().trim(); val p = o["p"]?.jsonPrimitive?.content.orEmpty()
                 if (u.isNotEmpty() && p.isNotEmpty()) onTypedLogin?.invoke(u, p)
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -186,10 +215,17 @@ class LBWebSource(context: Context) {
 
     /** How an automatic sign-in went. */
     /**
-     * REJECTED = LB says the password is wrong (401). BLOCKED = turned away for some other reason (403): no proof of a
-     * wrong password, but not something to keep resending. NO_ANSWER = nothing came back. FAILED = LB's own trouble.
+     * Rejected = LB says the password is wrong (401). Blocked = turned away for some other reason (403): no proof of a
+     * wrong password, but not something to keep resending. Both carry LB's own `message` (≤160 chars, may be empty).
+     * NoAnswer = nothing came back. Failed = LB's own trouble (its status).
      */
-    enum class SignInResult { OK, REJECTED, BLOCKED, NO_ANSWER, FAILED }
+    sealed class SignInResult {
+        data object Ok : SignInResult()
+        data class Rejected(val msg: String) : SignInResult()
+        data class Blocked(val msg: String) : SignInResult()
+        data object NoAnswer : SignInResult()
+        data class Failed(val status: Int) : SignInResult()
+    }
 
     /** LB's status for the last automatic sign-in. */
     @Volatile var lastSignInStatus = 0; private set
@@ -210,24 +246,29 @@ class LBWebSource(context: Context) {
      * exactly what its LOGIN button does), then open the page LB points to. Filling the form failed whenever
      * another screen was up ("Your session has expired", a slow splash); this works from any lblite page and LB
      * answers plainly — 200 signed in, 401 the saved password was refused. The password is an escaped JS string
-     * literal that goes only to lblite, and is never logged.
+     * literal that goes only to lblite, and is never logged. It goes out through the unwrapped fetch, so the
+     * page-world sign-in watcher (TOKEN_CAPTURE_JS) doesn't mistake it for a hand sign-in.
      */
     suspend fun autoSignIn(username: String, password: String): SignInResult {
+        val user = username.trim()
         waitForPage()                                        // a page still loading would kill the request
         val host = withContext(Dispatchers.Main) { webView.url?.let { android.net.Uri.parse(it).host } }
         if (host != LBLITE_HOST) loadAndWait(LOGIN_URL)
         val body = """
             try {
               const c = new AbortController(); setTimeout(() => c.abort(), 25000);
-              const r = await fetch('/api/v1/login', {method: 'POST', credentials: 'include', signal: c.signal,
+              const f = window.__wbRawFetch || window.fetch;
+              const r = await f.call(window, '/api/v1/login', {method: 'POST', credentials: 'include', signal: c.signal,
                 headers: {'Accept': 'application/json', 'Content-Type': 'application/json'},
-                body: JSON.stringify({login_name: ${jsString(username)}, login_pwd: ${jsString(password)}})});
+                body: JSON.stringify({login_name: ${jsString(user)}, login_pwd: ${jsString(password)}})});
               let j = {}; try { j = await r.json(); } catch (e) {}
-              return JSON.stringify({status: r.status, url: (j && j.url) || ''});
-            } catch (e) { return JSON.stringify({status: 0, url: ''}); }
+              const m = (j && typeof j.message === 'string') ? j.message.slice(0, 160) : '';
+              return JSON.stringify({status: r.status, url: (j && j.url) || '', msg: m});
+            } catch (e) { return JSON.stringify({status: 0, url: '', msg: ''}); }
         """.trimIndent()
         val r = evalAsync(body, 30_000)?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
         val status = r?.get("status")?.jsonPrimitive?.content?.toIntOrNull() ?: 0
+        val msg = (r?.get("msg") as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()   // LB's own words, never ours
         Log.i(WB_LOG, "autoSignIn: status $status")
         lastSignInStatus = status
         return when (status) {
@@ -237,12 +278,12 @@ class LBWebSource(context: Context) {
                 val target = runCatching { java.net.URI(LOGIN_URL).resolve(next).toString() }.getOrNull()
                     ?.takeIf { next.isNotEmpty() && (android.net.Uri.parse(it).host ?: "").endsWith("lightning-bolt.com") }
                 load(target ?: LOGIN_URL)
-                SignInResult.OK
+                SignInResult.Ok
             }
-            401 -> SignInResult.REJECTED
-            403 -> SignInResult.BLOCKED
-            0 -> SignInResult.NO_ANSWER
-            else -> SignInResult.FAILED
+            401 -> SignInResult.Rejected(msg)
+            403 -> SignInResult.Blocked(msg)
+            0 -> SignInResult.NoAnswer
+            else -> SignInResult.Failed(status)
         }
     }
 
@@ -281,6 +322,12 @@ class LBWebSource(context: Context) {
      */
     suspend fun harvest(): HarvestResult? {
         loadAndWait(viewerURL(currentMonthDt()))     // start at the 1st of the current month
+        val path = withContext(Dispatchers.Main) { webView.url?.let { android.net.Uri.parse(it).path } }.orEmpty()
+        if (path.lowercase(Locale.ROOT).contains("login")) {   // LB sent us to its sign-in page: signed out, say so now
+            Log.i(WB_LOG, "harvest: landed on the sign-in page")
+            offersMissing = emptyList()
+            return HarvestResult(pending = emptyList(), mine = emptyList(), me = "", emp = null, offersOK = false)
+        }
         waitForSlots()                               // the viewer's data load fires the authed lbapi fetch…
         waitForToken()                               // …which the documentStart hook captures into __lbAuth
 
@@ -305,13 +352,19 @@ class LBWebSource(context: Context) {
         if (emp == null) emp = mine.firstOrNull()?.emp                    // fallbacks if LbsAppData.User was sparse
         if (me.isEmpty()) me = mine.firstOrNull()?.offerer ?: ""
         Log.i(WB_LOG, "harvest DONE (api): pending=${pendingSlots.size} mine=${mine.size} me='$me'")
-        return HarvestResult(pending = pendingSlots, mine = mine, me = me, emp = emp, offersOK = offers != null)
+        return HarvestResult(pending = pendingSlots, mine = mine, me = me, emp = emp, offersOK = offers != null,
+            offersMissing = offersMissing)
     }
+
+    /** Months ("YYYY-MM") the last open-offer read couldn't get even after a retry — empty when it was complete. */
+    @Volatile var offersMissing: List<String> = emptyList()
+        private set
 
     /**
      * The complete open-offer list from lbapi schedule/range?only_pending — every live swaportunity
      * (all units, whole roster) already carrying its slot_id. Needs the captured Bearer + logged-in emp_id.
-     * Returns null if either isn't ready yet, so the caller keeps its current pool.
+     * Returns null if either isn't ready yet, so the caller keeps its current pool. A read that missed some
+     * months (each month gets a 20 s limit and one retry) lists them in [offersMissing].
      */
     suspend fun fetchOpenOffers(): List<RawSlot>? {
         // Start at the current REGINA month — the UTC month skipped this month after 6 pm on its last day.
@@ -319,8 +372,11 @@ class LBWebSource(context: Context) {
         val r = raw?.let { decode<OpenOffersResult>(it) }
         if (r == null || !r.ok) {
             Log.i(WB_LOG, "openOffers: unavailable (token/emp not ready)")
+            offersMissing = emptyList()
             return null
         }
+        offersMissing = r.missing ?: emptyList()
+        if (offersMissing.isNotEmpty()) Log.i(WB_LOG, "openOffers: partial — missing ${offersMissing.joinToString(",")}")
         Log.i(WB_LOG, "openOffers: ${r.pending.size} live pending (cross-department)")
         return r.pending
     }
@@ -637,9 +693,9 @@ class LBWebSource(context: Context) {
         return false
     }
 
-    /** Poll until the SPA's Bearer has been captured into window.__lbAuth (up to ~6s). */
+    /** Poll until the SPA's Bearer has been captured into window.__lbAuth (up to ~10s — a slow LB page was read as "signed out"). */
     private suspend fun waitForToken(): Boolean {
-        repeat(24) {
+        repeat(40) {
             val t = evalString("window.__lbAuth || ''")
             if (!t.isNullOrEmpty()) return true
             delay(250)
@@ -720,16 +776,19 @@ private val IDENTITY_JS = """
 
 /**
  * A few requests in flight at once (results kept in order) — 14 one-after-another month reads were the
- * slowest part of every pool refresh. getRows = the page's rows, or null if that read failed.
+ * slowest part of every pool refresh. getRows = the page's rows, or null if that read failed — each read is
+ * given 20 s and one retry.
  */
 private val POOL_JS = """
     async function inPool(n, items, fn){ const res = new Array(items.length); let next = 0;
       async function worker(){ while (next < items.length){ const k = next++; res[k] = await fn(items[k]); } }
       await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker)); return res; }
-    async function getRows(url, auth){ try {
-        const r = await fetch(url, { headers: { Authorization: auth } }); if (!r.ok) return null;
+    async function getRows1(url, auth){ try {
+        const c = new AbortController(); const t = setTimeout(() => c.abort(), 20000);
+        const r = await fetch(url, { headers: { Authorization: auth }, signal: c.signal }); clearTimeout(t); if (!r.ok) return null;
         const j = await r.json(); return Array.isArray(j) ? j : (j.data || j.slots || []);
       } catch(e){ return null; } }
+    async function getRows(url, auth){ const a = await getRows1(url, auth); return a !== null ? a : await getRows1(url, auth); }
 """.trimIndent() + "\n"
 
 /**
@@ -741,7 +800,7 @@ private val OPEN_OFFERS_JS = POOL_JS + """
     let emp = '';
     try { emp = (D && D.User && (D.User.emp_id || (D.User.attributes && D.User.attributes.emp_id))) || ''; } catch(e){}
     const auth = window.__lbAuth || '';
-    if (!emp || !auth) return JSON.stringify({ ok:false, pending:[] });
+    if (!emp || !auth) return JSON.stringify({ ok:false, pending:[], missing:[] });
     function endOf(y,m){ return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
     const out = [], seen = {};
     let anyOk = false;   // did ANY request succeed? if not (e.g. expired token) report failure so the pool isn't wiped
@@ -754,7 +813,9 @@ private val OPEN_OFFERS_JS = POOL_JS + """
       const mm = ('0'+ym[1]).slice(-2), dd = ('0'+endOf(ym[0],ym[1])).slice(-2);
       return getRows('https://lbapi.lightning-bolt.com/schedule/range/?start_date='+ym[0]+mm+'01&end_date='+ym[0]+mm+dd+'&listed=true&emp_id='+emp+'&only_pending=true', auth);
     });
-    for (let p=0;p<pages.length;p++){ const arr = pages[p]; if (!arr) continue;
+    const missing = [];   // months whose read still failed after a retry: the caller keeps what it had for them
+    for (let p=0;p<pages.length;p++){ const arr = pages[p];
+      if (!arr) { missing.push(months[p][0]+'-'+('0'+months[p][1]).slice(-2)); continue; }
       anyOk = true;
       for (let k=0;k<arr.length;k++){ const a = arr[k];
         if (a && a.is_pending && a.slot_id && !seen[a.slot_id]) { seen[a.slot_id]=1;
@@ -763,7 +824,7 @@ private val OPEN_OFFERS_JS = POOL_JS + """
                      emp:(a.emp_id!=null?(''+a.emp_id):''), template_id:a.template_id,
                      pending_emp:(a.pending_emp_id!=null?(''+a.pending_emp_id):null), pending_name:(a.pending_display_name||null) }); } }
     }
-    return JSON.stringify({ ok: anyOk, pending: out });
+    return JSON.stringify({ ok: anyOk, pending: out, missing: missing });
 """.trimIndent()
 
 /** One authed call to /personnel; map each person → emp_id + name + cell + email (robust field fallbacks). */

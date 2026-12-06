@@ -58,7 +58,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val HISTORY_START = "20220101"       // the group's data on Lightning Bolt begins in 2022
-        private const val GROUP_MAX_AGE = 12 * 3600_000L   // full group re-read at most every 12h; between, the window
+        private const val GROUP_MAX_AGE = 12 * 3600_000L
+        private const val MY_OFFERS_KEY = "hb_my_offered_slots"   // same key as iOS   // full group re-read at most every 12h; between, the window
 
         fun todayRegina(): String = LBWebSource.todayRegina()
 
@@ -166,7 +167,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * session, and updates by itself once LB answers again. Without this, a failed read with no signal looked
      * like "LB signed you out" — so you were asked to sign in and the app re-read everything like a fresh install.
      */
-    var offline by mutableStateOf(false); private set
+    private var offlineState by mutableStateOf(false)
+    var offline: Boolean
+        get() = offlineState
+        private set(v) { val was = offlineState; offlineState = v; if (v && !was) startOfflineRetry() }
+    /**
+     * While "Can't reach Lightning Bolt" shows but the phone has a network, check again every 20 s while the app
+     * is in front, instead of waiting for the network to change (on steady Wi-Fi it never does, so the banner
+     * stayed up although LB was reachable). Stops when back online or when the app goes to the background.
+     */
+    private var offlineRetry: Job? = null
+    private var inForeground = true
+    private fun startOfflineRetry() {
+        if (offlineRetry != null || demo || !inForeground) return
+        offlineRetry = viewModelScope.launch {
+            while (isActive) {
+                delay(20_000)
+                if (!offline) { offlineRetry = null; return@launch }
+                if (pathUp && inForeground) reconnect()
+            }
+        }
+    }
+    /**
+     * Signed in by hand while the saved login is marked as refused, and the app couldn't pick up the new one:
+     * ask for it once, so Keep me signed in works again (otherwise it stays off without saying so).
+     */
+    var askLoginAgain by mutableStateOf(false); private set
+    fun dismissLoginAgain() { askLoginAgain = false }
+    /** The login was saved again (the ask after a hand sign-in). */
+    fun loginSavedAgain() { prefs.updateSignInIssue(null); askLoginAgain = false; prefs.noteSignIn("Login saved") }
+    /** The first login check of this launch hasn't run yet ("Opened the app signed out" is noted once). */
+    private var launchCheckPending = true
     /** Keep me signed in is signing you back in right now — the banner says so instead of asking you to tap. */
     var autoSigningIn by mutableStateOf(false); private set
     /** The fingerprint / face check was dismissed: don't keep re-asking while the app stays open. */
@@ -180,7 +211,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (yes && h != null) saveTyped(h.first, h.second)
     }
     private fun saveTyped(u: String, p: String) {
-        val err = LBCreds.save(getApplication(), u, p)
+        val err = LBCreds.save(getApplication(), u.trim(), p)
         if (err != null) prefs.noteSignIn("Signed in by hand; the login couldn't be saved")
         else { prefs.updateSignInIssue(null); prefs.noteSignIn("Signed in by hand; login saved") }
     }
@@ -246,7 +277,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun start() {
         if (started) return
         started = true
-        source.onTypedLogin = { u, p -> typedLogin = u to p }
+        source.onTypedLogin = { u, p -> typedLogin = u.trim() to p }
         startNetMonitor()
         source.loadLogin()
         viewModelScope.launch { detectLoginLoop() }
@@ -277,13 +308,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (netMonitoring) runCatching { connectivity?.unregisterNetworkCallback(netCallback) }
         super.onCleared()
     }
-    /** Can we reach LB at all? Any HTTP answer = yes (the network is fine); a timeout / no route = no. */
+    /**
+     * Can we reach LB at all? Any HTTP answer = yes (the network is fine); a timeout / no route = no.
+     * Two tries (HEAD, then GET, 10 s each) — one slow answer used to mean "No connection". A check that was
+     * cancelled (the app moved on) proves nothing, so it doesn't count as offline either.
+     */
     private suspend fun lbReachable(): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            val c = java.net.URL("https://lblite.lightning-bolt.com/").openConnection() as java.net.HttpURLConnection
-            c.requestMethod = "HEAD"; c.connectTimeout = 8_000; c.readTimeout = 8_000; c.instanceFollowRedirects = false
-            try { c.responseCode; true } finally { c.disconnect() }
-        }.getOrDefault(false)
+        for (method in listOf("HEAD", "GET")) {
+            if (!isActive) return@withContext true
+            val answered = try {
+                val c = java.net.URL("https://lblite.lightning-bolt.com/").openConnection() as java.net.HttpURLConnection
+                c.requestMethod = method; c.connectTimeout = 10_000; c.readTimeout = 10_000; c.instanceFollowRedirects = false
+                try { c.responseCode; true } finally { c.disconnect() }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) return@withContext true
+                false
+            }
+            if (answered) return@withContext true
+        }
+        !isActive                                            // cancelled meanwhile → not proof of "offline"
     }
     /** Back online: pick up where we left off — a light refresh if still signed in, else restore the session. */
     private var reconnecting = false
@@ -323,7 +366,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (demo) return                       // in sample-data mode there's no session to wait for
                 if (source.isLoggedIn()) {
                     loggedIn = true
-                    if (showLogin && typedLogin == null && keepOn) prefs.noteSignIn("Signed in on Lightning Bolt's page; that login wasn't saved")
+                    launchCheckPending = false
+                    if (showLogin && typedLogin == null && keepOn) {
+                        prefs.noteSignIn("Signed in on Lightning Bolt's page; that login wasn't saved")
+                        if (prefs.signInIssue == "rejected") askLoginAgain = true   // ask once, or Keep me signed in stays off silently
+                    }
                     showLogin = false
                     if (prefs.signInIssue in listOf("failed", "bio", "blocked")) prefs.updateSignInIssue(null)   // whatever it was, it's over
                     commitTypedLogin()                 // signed in by hand → keep the saved login current (before the sign-out flag clears)
@@ -339,13 +386,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     offline = true
                     if (!hasData) showLogin = true             // first run offline: the login page says what's wrong
                 } else if (i == 6) {                           // ~3s with no session
+                    if (launchCheckPending && keepOn) prefs.noteSignIn("Opened the app signed out")
+                    launchCheckPending = false
                     if (autoSignInIfDue()) return              // Keep me signed in (opt-in)
                     if (!hasData) showLogin = true             // nothing cached → must sign in
                 }
                 i++
                 // Poll fast while auto-restoring a session; once the login screen is up (waiting on the user),
                 // back off so we're not evaluating JS in the web view twice a second forever (battery).
-                delay(if (showLogin) 2_500 else 500)
+                delay(if (showLogin || i > 20) 2_500 else 500)   // fast for ~10 s, then easy on the battery
             }
         } finally {
             watchingLogin = false
@@ -379,7 +428,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // After an explicit sign-out, silent "keep me signed in" must not log the previous person back in on a
         // shared phone — only a biometric match (tapped "Sign in") may.
         val plain = prefs.keepSignedIn && !prefs.signedOut
-        if (prefs.signInIssue == "rejected") return false
+        if (prefs.signInIssue == "rejected") {
+            if (keepOn) prefs.noteSignIn("Not tried: the saved password was refused before — sign in once by hand")
+            return false
+        }
         if (prefs.biometricLogin && !bio && !plain) {      // say so, don't just fall through to LB's page
             prefs.updateSignInIssue("bio"); prefs.noteSignIn("Fingerprint / face unlock wasn't available"); return false
         }
@@ -390,6 +442,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun autoLoginInner(ctx: Application, bio: Boolean): Boolean {
         Log.i(WB_LOG, "auto sign-in: start")
+        waitForWebViewIdle()                               // don't navigate under a running refresh
+        source.waitForPage()
+        // A slow page that was signed in after all: don't send the saved login — the login watcher takes it from here.
+        if (source.isLoggedIn()) { lastAutoTry = 0L; return false }
         val c = when (val l = LBCreds.load(ctx)) {
             is LBCreds.Loaded.Creds -> l
             LBCreds.Loaded.Unreadable -> {                 // keep it saved; the next try reads it again
@@ -411,28 +467,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (LBCreds.savedUsername(ctx) == null) LBCreds.rememberUsername(ctx, c.username)   // saved before build 14
         waitForWebViewIdle()                               // don't navigate under a running refresh
-        var answer = source.autoSignIn(c.username, c.password)
-        if (answer == LBWebSource.SignInResult.NO_ANSWER) {   // nothing came back: once more (never after LB has answered)
+        var answer: LBWebSource.SignInResult = source.autoSignIn(c.username, c.password)
+        if (answer == LBWebSource.SignInResult.NoAnswer) {   // nothing came back: once more (never after LB has answered)
             if (!lbReachable()) { offline = true; return false }   // no signal, not a sign-in problem
             delay(3_000)
             source.waitForPage()
-            answer = if (source.isLoggedIn()) LBWebSource.SignInResult.OK else source.autoSignIn(c.username, c.password)
+            answer = if (source.isLoggedIn()) LBWebSource.SignInResult.Ok else source.autoSignIn(c.username, c.password)
         }
-        when (answer) {
-            LBWebSource.SignInResult.REJECTED -> {
-                prefs.updateSignInIssue("rejected"); prefs.noteSignIn("Lightning Bolt refused the saved password"); showLogin = true; return false
+        when (val a = answer) {
+            is LBWebSource.SignInResult.Rejected -> {
+                prefs.updateSignInIssue("rejected"); prefs.noteSignIn("Lightning Bolt refused the saved password" + lbSaid(a.msg)); showLogin = true; return false
             }
-            LBWebSource.SignInResult.BLOCKED -> {          // turned away, reason unknown: not resent until you tap
-                prefs.updateSignInIssue("blocked"); prefs.noteSignIn("Lightning Bolt turned the sign-in away"); return false
+            is LBWebSource.SignInResult.Blocked -> {       // turned away, reason unknown: not resent until you tap
+                prefs.updateSignInIssue("blocked"); prefs.noteSignIn("Lightning Bolt turned the sign-in away" + lbSaid(a.msg)); return false
             }
-            LBWebSource.SignInResult.NO_ANSWER -> {
+            LBWebSource.SignInResult.NoAnswer -> {
                 if (!lbReachable()) { offline = true; return false }
                 prefs.updateSignInIssue("failed"); prefs.noteSignIn("No answer from Lightning Bolt"); return false
             }
-            LBWebSource.SignInResult.FAILED -> {
-                prefs.updateSignInIssue("failed"); prefs.noteSignIn("Lightning Bolt had a problem (${source.lastSignInStatus})"); return false
+            is LBWebSource.SignInResult.Failed -> {
+                prefs.updateSignInIssue("failed"); prefs.noteSignIn("Lightning Bolt had a problem (${a.status})"); return false
             }
-            LBWebSource.SignInResult.OK -> {}
+            LBWebSource.SignInResult.Ok -> {}
         }
         repeat(15) {                                       // wait up to ~15s for the session to show
             delay(1_000)
@@ -450,6 +506,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.noteSignIn("Signed in, but Lightning Bolt's page didn't open")
         prefs.updateSignInIssue("failed")
         return false
+    }
+
+    /**
+     * LB's own explanation, when it gave one (never anything we sent) — one line, so it fits the Recent sign-ins
+     * list (stored one entry per line).
+     */
+    private fun lbSaid(m: String): String {
+        val t = m.replace(Regex("\\s+"), " ").trim()
+        return if (t.isEmpty()) "" else " (it said: “${t.take(120)}”)"
     }
 
     /**
@@ -559,7 +624,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * after that, re-scrape when the data is stale so the pool is current whenever you open the app.
      */
     fun onForeground() {
+        inForeground = true
         if (!didFirstActivate) { didFirstActivate = true; startPeriodic(); return }
+        if (offline && !demo) { startOfflineRetry(); viewModelScope.launch { reconnect() } }   // back in front: check again now
         if (!loggedIn && !demo && started) viewModelScope.launch { autoSignInIfDue() }   // signed out while away → back in
         if (loggedIn) {
             viewModelScope.launch {
@@ -588,7 +655,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onBackground() {
+        inForeground = false
         periodic?.cancel(); periodic = null
+        offlineRetry?.cancel(); offlineRetry = null
         bioDeclined = false                                 // reopened → the fingerprint / face check may be asked again
     }
 
@@ -698,10 +767,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             mergeFuture(myShifts)                     // refresh the durable log's present+future (past is kept)
             if (groupLog.isEmpty()) rebuildWho()      // until the group backfill lands, Who's On uses cached assignments
-            // A failed open-offer read keeps the cached pool (never wipe it to empty).
-            if (raw.offersOK) openShifts = OpenShiftBuilder.build(raw.pending, MyScheduleModel(myShifts), todayRegina())
+            // A failed open-offer read keeps the cached pool (never wipe it to empty); months it missed keep theirs.
+            if (raw.offersOK) {
+                openShifts = keepingMissingMonths(
+                    OpenShiftBuilder.build(raw.pending, MyScheduleModel(myShifts), todayRegina()), raw.offersMissing)
+                noteMyOffers()
+            }
             loadNotOffered()
-            lastUpdated = System.currentTimeMillis(); rosterReadAt = lastUpdated
+            val now = System.currentTimeMillis()
+            if (raw.offersOK && offersCompleteEnough(raw.offersMissing)) lastUpdated = now   // "Updated" = the pool was read (see offersCompleteEnough)
+            if (raw.mine.isNotEmpty()) rosterReadAt = now   // a failed roster read mustn't look fresh
             awaitingPickup?.let { if (pickupLanded(it.first)) awaitingPickup = null }
             requestedPickups.filter { pickupLanded(it) }.forEach { markPickupRequested(it, landed = true) }
             saveCache()
@@ -727,6 +802,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Log.i(WB_LOG, "pool refresh: live fetch failed (token expired?) — keeping pool")
                 return false
             }
+            val missing = source.offersMissing
             // Slots worth watching: my own open offers + either half of a swap that involves me. When one of
             // them leaves the pool, a shift changed hands → re-read my roster right away.
             val me = userEmp.toIntOrNull()
@@ -738,9 +814,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val watched = (myOffers + swapSlots).intersect(openSlotIDs)
 
             offline = false
-            openShifts = OpenShiftBuilder.build(pending, MyScheduleModel(myShifts), todayRegina())
+            openShifts = keepingMissingMonths(OpenShiftBuilder.build(pending, MyScheduleModel(myShifts), todayRegina()), missing)
+            noteMyOffers()
             loadNotOffered()
-            lastUpdated = System.currentTimeMillis()
+            if (offersCompleteEnough(missing)) lastUpdated = System.currentTimeMillis()   // a partial read of the coming months doesn't count as "Updated"
             saveCache()
             Log.i(WB_LOG, "pool refresh: ${openShifts.size} open")
 
@@ -1259,6 +1336,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return source.cancelOffer(slotID, toEmp).ok
     }
 
+    /**
+     * A pool read that missed some months (even after a retry): keep what we had for those months instead of
+     * dropping them — a failed month read used to empty that month while "Updated" looked fresh.
+     */
+    private fun keepingMissingMonths(built: List<OpenShift>, missing: List<String>): List<OpenShift> {
+        val miss = missing.toSet()
+        if (miss.isEmpty()) return built
+        val have = built.map { it.id }.toSet(); val today = todayRegina()
+        return (built + openShifts.filter { it.iso.take(7) in miss && it.id !in have && it.iso >= today })
+            .sortedWith(compareBy({ it.iso }, { it.hoursLabel }))
+    }
+
+    /**
+     * "Updated" moves when the next three months (this Regina month + 2) were all read: a far month that keeps
+     * failing (past the published roster) must not keep the app on the heavy path forever, but a missing near
+     * month must never look fresh.
+     */
+    private fun offersCompleteEnough(missing: List<String>): Boolean {
+        if (missing.isEmpty()) return true
+        val now = java.time.YearMonth.from(LocalDate.parse(todayRegina()))
+        return (0L..2L).none { now.plusMonths(it).toString() in missing }   // YearMonth prints "YYYY-MM"
+    }
+
+    /**
+     * Slots Lightning Bolt itself listed as offered BY me (slot id → epoch seconds first seen; kept ~4 months, this
+     * phone only): proof that a swap note claiming "I offered this" is about a shift I really held, after it has left
+     * My Shifts.
+     */
+    private val offeredMap = MapSerializer(String.serializer(), Long.serializer())
+    private fun myOfferedSlots(): Map<String, Long> =
+        prefs.getString(MY_OFFERS_KEY)?.let { runCatching { json.decodeFromString(offeredMap, it) }.getOrNull() } ?: emptyMap()
+    private fun noteMyOffers() {
+        val me = meEmp ?: return
+        val mine = openShifts.filter { it.offererEmp == me }.map { it.id }
+        if (mine.isEmpty()) return
+        val now = System.currentTimeMillis() / 1000; val cutoff = now - 120L * 86_400
+        val old = myOfferedSlots()
+        val m = old.filterValues { it > cutoff }.toMutableMap()
+        for (id in mine) if (id !in m) m[id] = now                       // new ids only: keep the first-seen time
+        if (m != old) prefs.putString(MY_OFFERS_KEY, json.encodeToString(offeredMap, m))
+    }
+
     /** A full refresh that WAITS for the web view to be free instead of silently skipping. */
     suspend fun refreshWhenIdle() {
         var tries = 0
@@ -1522,7 +1641,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val ret = myShift(rid) ?: continue
                 if (ret.slotID == null || !notStarted(ret.date, ret.start)) continue
                 val name = roster[from] ?: "A colleague"
-                val o = openShifts.firstOrNull { it.id == n.slot_id.toString() && it.offererEmp == from }
+                val o = openShifts.firstOrNull { it.id == n.slot_id.toString() && it.offererEmp == from && it.directedTo == me }   // LB says it's offered to ME
                 if (o != null) {
                     out.add(IncomingSwap(n.slot_id, from, name, o.iso, o.unit, ret, taken = false, acceptURL = o.acceptURL))
                 } else if (n.slot_id in mine && rid !in sentBack && rid !in open) {
@@ -1539,7 +1658,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val me = meEmp ?: return emptyList()
             val open = openSlotIDs
             val mine = mySlotIDs
-            val props = mySwapProposals
+            val everMine = (shiftLog + myShifts).flatMap { listOfNotNull(it.slotID, it.slotID2) }.toSet() +
+                myOfferedSlots().keys.mapNotNull { it.toIntOrNull() }   // a shift I gave away has left both lists — LB showed it as offered by me
+            val props = mySwapProposals.filter { (s, _) -> s in everMine }   // a shift I really held (the shared notes alone aren't trusted)
             return openShifts.filter { o ->
                 val r = o.id.toIntOrNull() ?: return@filter false
                 o.directedTo == me && props.any { (s, t) -> t.toEmp == o.offererEmp && r in t.slots && s !in open && s !in mine }
@@ -1579,7 +1700,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val slot = url.substringAfter("swop/", "").substringBefore("/").toIntOrNull()
         val wasOpen = slot != null && slot in openSlotIDs
         var tries = 0
-        while (poolRefreshing && tries < 20) { delay(500); tries++ }
+        while ((poolRefreshing || loading || groupScanning) && tries < 60) { delay(500); tries++ }   // a busy app used to skip the read
         val ok = refreshOpenShifts()
         if (!wasOpen || slot == null || (ok && slot in openSlotIDs)) return   // still open → nothing taken
         markPickupRequested(slot)                                           // before the re-read, so it can't flash back as "Not offered"
@@ -1591,7 +1712,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun afterDeclineAttempt() {
         if (demo) return
         var tries = 0
-        while (poolRefreshing && tries < 20) { delay(500); tries++ }
+        while ((poolRefreshing || loading || groupScanning) && tries < 60) { delay(500); tries++ }   // a busy app used to skip the read
         refreshOpenShifts()
         loadSwapNotes()
     }
@@ -1603,7 +1724,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val slot = url.substringAfter("swop/", "").substringBefore("/").toIntOrNull()
         val wasOpen = slot != null && slot in openSlotIDs
         var tries = 0
-        while (poolRefreshing && tries < 20) { delay(500); tries++ }
+        while ((poolRefreshing || loading || groupScanning) && tries < 60) { delay(500); tries++ }   // a busy app used to skip the read
         val ok = refreshOpenShifts()
         loadSwapNotes()
         if (wasOpen && ok && slot !in openSlotIDs) refreshWhenIdle()

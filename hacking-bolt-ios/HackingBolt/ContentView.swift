@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
+    @State private var showLoginAgainSheet = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var showSplash = true
     var body: some View {
@@ -69,6 +70,17 @@ struct ContentView: View {
             Button("Not now", role: .cancel) { model.answerSaveLogin(false) }
         } message: {
             Text("You signed in as \(model.offerToSaveLogin ?? ""), which isn't the login Keep me signed in has saved. Save this one instead?")
+        }
+        // Signed in by hand, but the app couldn't pick that login up while the saved one is marked refused:
+        // ask once for it, or Keep me signed in stays off without saying so.
+        .alert("Keep me signed in needs your login", isPresented: $model.askLoginAgain) {
+            Button("Enter it") { showLoginAgainSheet = true }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text("Lightning Bolt refused the saved password earlier, so the app stopped signing you back in by itself. Enter your Lightning Bolt login once to fix it (Apple Passwords can fill it in).")
+        }
+        .sheet(isPresented: $showLoginAgainSheet) {
+            FaceIDSetupSheet(biometric: UserDefaults.standard.bool(forKey: "hb_faceid_login")) { model.loginSavedAgain() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.onForeground() } else if phase == .background { model.onBackground() }

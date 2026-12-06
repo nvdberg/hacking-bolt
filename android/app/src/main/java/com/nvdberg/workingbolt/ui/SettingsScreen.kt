@@ -20,6 +20,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -43,6 +45,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -473,8 +479,8 @@ private fun AutoSignInPage(prefs: Prefs) {
 
     // What happened last time — so a sign-out can be explained instead of guessed at.
     val status = when (prefs.signInIssue) {
-        "rejected" -> "Lightning Bolt didn't accept the saved password — changed it lately? Sign in once by hand " +
-            "and the app saves the new one (or turn this off and on again)."
+        "rejected" -> "Lightning Bolt refused the saved password, so the app stopped signing you back in by itself. " +
+            "Sign in once on Lightning Bolt's page and the app saves what worked — or turn this off and on again."
         "missing" -> "The saved login isn't on this phone any more (new phone, or its security was reset). " +
             "Turn it on again to keep signing in."
         "blocked" -> "Lightning Bolt turned the sign-in away without saying the password is wrong. Tap the banner in the Pool to try again."
@@ -527,10 +533,11 @@ private fun AutoSignInPage(prefs: Prefs) {
  * enough to store it — it is not remembered across a rotation or process restart.
  */
 @Composable
-private fun CredentialsDialog(biometric: Boolean, onDismiss: () -> Unit, onSaved: () -> Unit) {
+internal fun CredentialsDialog(biometric: Boolean, onDismiss: () -> Unit, onSaved: () -> Unit) {
     val context = LocalContext.current
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
+    var showPass by remember { mutableStateOf(false) }      // the eye at the end of the field: masked ↔ plain
     var error by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
@@ -551,7 +558,15 @@ private fun CredentialsDialog(biometric: Boolean, onDismiss: () -> Unit, onSaved
                 OutlinedTextField(
                     value = pass, onValueChange = { pass = it; error = null },
                     label = { Text("Password") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showPass = !showPass }) {
+                            Icon(
+                                if (showPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = if (showPass) "Hide password" else "Show password",
+                            )
+                        }
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     modifier = Modifier.fillMaxWidth(),
                 )

@@ -87,8 +87,23 @@ class Store(context: Context) {
     }
 
     private suspend inline fun <reified T> write(f: File, value: T) = withContext(Dispatchers.IO) {
-        runCatching { f.writeText(json.encodeToString<T>(value)) }
+        val text = json.encodeToString<T>(value)
+        synchronized(this@Store) { runCatching { writeAtomically(f, text) } }
             .onFailure { Log.w(WB_LOG, "store: writing ${f.name} failed (${it.message})") }
         Unit
+    }
+}
+
+/**
+ * Write [text] to [f] all-or-nothing: into a temp file next to it, flushed to disk, then renamed over [f] — a crash
+ * or a full disk mid-write leaves the previous file intact instead of a half-written one that reads as "no data".
+ */
+internal fun writeAtomically(f: File, text: String) {
+    val tmp = File.createTempFile(f.name, ".tmp", f.parentFile)
+    try {
+        java.io.FileOutputStream(tmp).use { out -> out.write(text.toByteArray(Charsets.UTF_8)); out.fd.sync() }
+        if (!tmp.renameTo(f)) throw java.io.IOException("rename to ${f.name} failed")
+    } finally {
+        if (tmp.exists()) tmp.delete()
     }
 }

@@ -553,7 +553,7 @@ struct FaceIDLoginView: View {
     /// What happened last time — so a sign-out can be explained instead of guessed at.
     private var status: String? {
         switch model.signInIssue {
-        case "rejected": return "Lightning Bolt didn't accept the saved password — changed it lately? Sign in once by hand and the app saves the new one (or turn this off and on again)."
+        case "rejected": return "Lightning Bolt refused the saved password, so the app stopped signing you back in by itself. Sign in once on Lightning Bolt's page (Apple Passwords can fill it) and the app saves what worked — or turn this off and on again."
         case "missing":  return "The saved login isn't on this phone any more (new phone, or \(LBCreds.biometryName) was changed). Turn it on again to keep signing in."
         case "blocked":  return "Lightning Bolt turned the sign-in away without saying the password is wrong. Tap the banner in the Pool to try again."
         case "bio":      return "\(LBCreds.biometryName) wasn't available. Lock the phone, unlock it with the passcode, then open the app again."
@@ -617,6 +617,7 @@ struct FaceIDSetupSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var user = ""
     @State private var pass = ""
+    @State private var showPass = false
     @State private var error: String?
 
     var body: some View {
@@ -624,7 +625,19 @@ struct FaceIDSetupSheet: View {
             Form {
                 Section("Lightning Bolt sign-in") {
                     TextField("Username", text: $user).textContentType(.username).autocorrectionDisabled().textInputAutocapitalization(.never)
-                    SecureField("Password", text: $pass).textContentType(.password)
+                    HStack {
+                        if showPass {
+                            TextField("Password", text: $pass).textContentType(.password)
+                                .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        } else {
+                            SecureField("Password", text: $pass).textContentType(.password)
+                        }
+                        Button { showPass.toggle() } label: {
+                            Image(systemName: showPass ? "eye.slash" : "eye").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(showPass ? "Hide password" : "Show password")
+                    }
                 }
                 if let error { Section { Text(error).font(.callout).foregroundStyle(.red) } }
                 Section {
@@ -639,7 +652,7 @@ struct FaceIDSetupSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        let u = user.trimmingCharacters(in: .whitespaces)
+                        let u = user.trimmingCharacters(in: .whitespacesAndNewlines)
                         if u.isEmpty || pass.isEmpty { error = "Enter both your username and password."; return }
                         if let e = LBCreds.save(username: u, password: pass, biometric: biometric) { error = e; return }
                         onSaved(); dismiss()

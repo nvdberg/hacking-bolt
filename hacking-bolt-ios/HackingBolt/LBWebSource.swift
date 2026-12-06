@@ -32,6 +32,9 @@ final class LBWebSource: NSObject, ObservableObject {
         ucc.addUserScript(WKUserScript(source: Self.typedLoginJS, injectionTime: .atDocumentEnd,
                                        forMainFrameOnly: true, in: .defaultClient))
         ucc.add(TypedLoginRelay(self), contentWorld: .defaultClient, name: "lbLogin")
+        // The login LB itself accepted (its own POST /api/v1/login answered 200), seen by the page-world hook in
+        // tokenCaptureJS — works however the form was filled or sent (Apple Passwords, Enter, a new login screen).
+        ucc.add(TypedLoginRelay(self), contentWorld: .page, name: "lbLoginOK")
     }
 
     func loadLogin() { webView.load(URLRequest(url: Self.loginURL)) }
@@ -40,7 +43,7 @@ final class LBWebSource: NSObject, ObservableObject {
     /// `rejected` = LB says the password is wrong (401). `blocked` = LB turned the request away for some other reason
     /// (403): not proof of a wrong password, but not something to keep resending either. `noAnswer` = the request
     /// never got an answer. `failed` = LB answered with something else (its own trouble).
-    enum SignInResult { case ok, rejected, blocked, noAnswer, failed(Int) }
+    enum SignInResult { case ok, rejected(String), blocked(String), noAnswer, failed(Int) }
 
     /// Opt-in auto sign-in: send the saved login straight to LB's own sign-in endpoint (`POST /api/v1/login`,
     /// exactly what its LOGIN button does), then open the page LB points to. Filling the form failed whenever
@@ -48,6 +51,7 @@ final class LBWebSource: NSObject, ObservableObject {
     /// answers plainly — 200 signed in, 401 the saved password was refused. The password goes in as a call
     /// argument in the app's own script world (never into the page's source) and only to lblite.
     func autoSignIn(username: String, password: String) async -> SignInResult {
+        let username = username.trimmingCharacters(in: .whitespacesAndNewlines)
         await waitForPage()                                  // a page still loading would kill the request
         if webView.url?.host != Self.loginURL.host { await load(Self.loginURL) }
         let js = """
@@ -57,12 +61,13 @@ final class LBWebSource: NSObject, ObservableObject {
             headers: {'Accept': 'application/json', 'Content-Type': 'application/json'},
             body: JSON.stringify({login_name: u, login_pwd: p})});
           let j = {}; try { j = await r.json(); } catch (e) {}
-          return JSON.stringify({status: r.status, url: (j && j.url) || ''});
-        } catch (e) { return JSON.stringify({status: 0, url: ''}); }
+          const m = (j && typeof j.message === 'string') ? j.message.slice(0, 160) : '';
+          return JSON.stringify({status: r.status, url: (j && j.url) || '', msg: m});
+        } catch (e) { return JSON.stringify({status: 0, url: '', msg: ''}); }
         """
         let raw = (try? await webView.callAsyncJavaScript(js, arguments: ["u": username, "p": password],
                                                           in: nil, contentWorld: .defaultClient)) as? String
-        struct Answer: Decodable { let status: Int; let url: String }
+        struct Answer: Decodable { let status: Int; let url: String; let msg: String? }
         guard let d = raw?.data(using: .utf8), let r = try? JSONDecoder().decode(Answer.self, from: d) else {
             hbLog.log("autoSignIn: no answer"); return .noAnswer
         }
@@ -72,8 +77,8 @@ final class LBWebSource: NSObject, ObservableObject {
             let next = URL(string: r.url, relativeTo: Self.loginURL)?.absoluteURL
             await load(next.flatMap { $0.host?.hasSuffix("lightning-bolt.com") == true ? $0 : nil } ?? Self.loginURL)
             return .ok
-        case 401: return .rejected
-        case 403: return .blocked
+        case 401: return .rejected(r.msg ?? "")
+        case 403: return .blocked(r.msg ?? "")
         case 0:   return .noAnswer
         default:  return .failed(r.status)
         }
@@ -136,6 +141,10 @@ final class LBWebSource: NSObject, ObservableObject {
     /// `loadGroupHistory`, so harvest stays light and fast.
     func harvest() async throws -> HarvestResult {
         await load(Self.viewerURL(Self.currentMonthDt()))       // start at the 1st of the current month
+        if webView.url?.path.lowercased().contains("login") == true {   // LB sent us to its sign-in page: signed out, say so now (not ~17 s later)
+            hbLog.log("harvest: landed on the sign-in page")
+            return HarvestResult(pending: [], mine: [], me: "", emp: nil, offersOK: false)
+        }
         _ = await waitForSlots()                                // the viewer's data load fires the authed lbapi fetch…
         _ = await waitForToken()                                // …which the documentStart hook captures into __lbAuth
         // identity straight from LbsAppData (no paging, no network)
@@ -196,21 +205,47 @@ final class LBWebSource: NSObject, ObservableObject {
     static let tokenCaptureJS = """
     (function(){
       if (window.__lbAuthHook) return; window.__lbAuthHook = 1; window.__lbAuth = '';
+      // LB's own sign-in (POST /api/v1/login): when LB answers 200, hand the login it accepted to the app, so
+      // Keep me signed in always holds the password that works — however the form was filled (Apple Passwords).
+      var LOGIN = /\\/api\\/v1\\/login(\\?|$)/;
+      function creds(b){ try {
+        var u = '', p = '';
+        if (typeof b === 'string') {
+          try { var j = JSON.parse(b); u = j.login_name; p = j.login_pwd; }
+          catch(e){ var q = new URLSearchParams(b); u = q.get('login_name'); p = q.get('login_pwd'); }
+        } else if (b && b.get) { u = b.get('login_name'); p = b.get('login_pwd'); }
+        return (u && p) ? {u: String(u), p: String(p)} : null;
+      } catch(e){ return null; } }
+      function tell(c){ try { if (c && window.webkit && window.webkit.messageHandlers.lbLoginOK) window.webkit.messageHandlers.lbLoginOK.postMessage(c); } catch(e){} }
       try {
-        var os = XMLHttpRequest.prototype.setRequestHeader;
+        var os = XMLHttpRequest.prototype.setRequestHeader, oo = XMLHttpRequest.prototype.open, osd = XMLHttpRequest.prototype.send;
         XMLHttpRequest.prototype.setRequestHeader = function(k, v){
           try { if (/^authorization$/i.test(k) && /bearer/i.test(v)) window.__lbAuth = v; } catch(e){}
           return os.apply(this, arguments);
         };
+        XMLHttpRequest.prototype.open = function(m, u){ try { this.__hbM = String(m || ''); this.__hbU = String(u || ''); } catch(e){} return oo.apply(this, arguments); };
+        XMLHttpRequest.prototype.send = function(b){
+          try { if (/^post$/i.test(this.__hbM || '') && LOGIN.test(this.__hbU || '')) { var c = creds(b);
+            if (c) this.addEventListener('load', function(){ if (this.status === 200) tell(c); }); } } catch(e){}
+          return osd.apply(this, arguments);
+        };
         if (window.fetch) { var of = window.fetch; window.fetch = function(input, init){
+          var c = null;
           try { var h = init && init.headers; if (h){ var a=(h.get&&h.get('authorization'))||h['Authorization']||h['authorization']; if(a && /bearer/i.test(a)) window.__lbAuth=a; } } catch(e){}
-          return of.apply(this, arguments);
+          try { var url = typeof input === 'string' ? input : ((input && input.url) || '');
+                var m = (init && init.method) || (input && input.method) || 'GET';
+                if (/^post$/i.test(m) && LOGIN.test(url)) c = creds(init && init.body); } catch(e){}
+          var pr = of.apply(this, arguments);
+          if (c) { try { pr.then(function(r){ if (r && r.status === 200) tell(c); }, function(){}); } catch(e){} }
+          return pr;
         }; }
       } catch(e){}
     })();
     """
 
-    private struct OpenOffersResult: Decodable { let ok: Bool; let pending: [RawSlot] }
+    private struct OpenOffersResult: Decodable { let ok: Bool; let pending: [RawSlot]; let missing: [String]? }
+    /// Months ("YYYY-MM") the last open-offer read couldn't get even after a retry — empty when it was complete.
+    private(set) var offersMissing: [String] = []
 
     /// The complete open-offer list from lbapi schedule/range?only_pending — every live swaportunity
     /// (all units, whole roster) already carrying its slot_id. Needs the captured Bearer + logged-in emp_id.
@@ -223,8 +258,11 @@ final class LBWebSource: NSObject, ObservableObject {
               let data = json.data(using: .utf8),
               let r = try? JSONDecoder().decode(OpenOffersResult.self, from: data), r.ok else {
             hbLog.log("openOffers: unavailable (token/emp not ready) — keeping LbsAppData scan")
+            offersMissing = []
             return nil
         }
+        offersMissing = r.missing ?? []
+        if !offersMissing.isEmpty { hbLog.log("openOffers: partial — missing \(self.offersMissing.joined(separator: ","), privacy: .public)") }
         hbLog.log("openOffers: \(r.pending.count, privacy: .public) live pending (cross-department)")
         return r.pending
     }
@@ -235,10 +273,12 @@ final class LBWebSource: NSObject, ObservableObject {
     async function inPool(n, items, fn){ const res = new Array(items.length); let next = 0;
       async function worker(){ while (next < items.length){ const k = next++; res[k] = await fn(items[k]); } }
       await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker)); return res; }
-    async function getRows(url, auth){ try {
-        const r = await fetch(url, { headers: { Authorization: auth } }); if (!r.ok) return null;
+    async function getRows1(url, auth){ try {
+        const c = new AbortController(); const t = setTimeout(() => c.abort(), 20000);
+        const r = await fetch(url, { headers: { Authorization: auth }, signal: c.signal }); clearTimeout(t); if (!r.ok) return null;
         const j = await r.json(); return Array.isArray(j) ? j : (j.data || j.slots || []);
       } catch(e){ return null; } }
+    async function getRows(url, auth){ const a = await getRows1(url, auth); return a !== null ? a : await getRows1(url, auth); }   // one retry
     """
 
     // One fetch per month across the roster; dedup by slot_id. Same query the human-icon widget makes.
@@ -248,7 +288,7 @@ final class LBWebSource: NSObject, ObservableObject {
     let emp = '';
     try { emp = (D && D.User && (D.User.emp_id || (D.User.attributes && D.User.attributes.emp_id))) || ''; } catch(e){}
     const auth = window.__lbAuth || '';
-    if (!emp || !auth) return JSON.stringify({ ok:false, pending:[] });
+    if (!emp || !auth) return JSON.stringify({ ok:false, pending:[], missing:[] });
     const W = __TRACE__;   // null = no trace; else my own pending slots + these ids carry their full record
     function endOf(y,m){ return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
     const out = [], seen = {};
@@ -262,7 +302,9 @@ final class LBWebSource: NSObject, ObservableObject {
       const mm = ('0'+ym[1]).slice(-2), dd = ('0'+endOf(ym[0],ym[1])).slice(-2);
       return getRows('https://lbapi.lightning-bolt.com/schedule/range/?start_date='+ym[0]+mm+'01&end_date='+ym[0]+mm+dd+'&listed=true&emp_id='+emp+'&only_pending=true', auth);
     });
-    for (let p=0;p<pages.length;p++){ const arr = pages[p]; if (!arr) continue;
+    const missing = [];   // months whose read still failed after a retry: the caller keeps what it had for them
+    for (let p=0;p<pages.length;p++){ const arr = pages[p];
+      if (!arr) { missing.push(months[p][0]+'-'+('0'+months[p][1]).slice(-2)); continue; }
       anyOk = true;
       for (let k=0;k<arr.length;k++){ const a = arr[k];
         if (a && a.is_pending && a.slot_id && !seen[a.slot_id]) { seen[a.slot_id]=1;
@@ -272,7 +314,7 @@ final class LBWebSource: NSObject, ObservableObject {
                      pending_emp:(a.pending_emp_id!=null?(''+a.pending_emp_id):null), pending_name:(a.pending_display_name||null),
                      raw:(W && ((''+a.emp_id)===(''+emp) || W.indexOf(a.slot_id)>=0)) ? JSON.stringify(a).slice(0,2500) : null }); } }
     }
-    return JSON.stringify({ ok: anyOk, pending: out });
+    return JSON.stringify({ ok: anyOk, pending: out, missing: missing });
     """
 
     // MARK: - Directory (lbapi /personnel) — emp_id → cell/email, for the Swap Finder "text them" action.
@@ -678,7 +720,7 @@ final class LBWebSource: NSObject, ObservableObject {
     /// (fetchMyShifts / fetchOpenOffers) have a token to use. The viewer's own data load triggers the
     /// capture; this just waits for it to land before we call lbapi.
     private func waitForToken() async -> Bool {
-        for _ in 0..<12 {                                   // up to ~3s
+        for _ in 0..<40 {                                   // up to ~10s (a slow LB page was read as "signed out")
             if let t = (try? await eval("window.__lbAuth || ''")) as? String, !t.isEmpty { return true }
             try? await Task.sleep(nanoseconds: 250_000_000)
         }
@@ -734,10 +776,11 @@ private final class TypedLoginRelay: NSObject, WKScriptMessageHandler {
     weak var source: LBWebSource?
     init(_ s: LBWebSource) { source = s }
     func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.securityOrigin.host == LBWebSource.loginURL.host,
+        guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.host == LBWebSource.loginURL.host,
               let d = message.body as? [String: Any], let u = d["u"] as? String, let p = d["p"] as? String,
               !u.isEmpty, !p.isEmpty else { return }
-        Task { @MainActor [weak source] in source?.onTypedLogin?(u, p) }
+        let user = u.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task { @MainActor [weak source] in source?.onTypedLogin?(user, p) }
     }
 }
 

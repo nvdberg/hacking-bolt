@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.sp
  * nothing iOS-only (no push notifications, no TestFlight feedback, no PDF export).
  */
 object Guide {
-    const val updatedForBuild = 19
+    const val updatedForBuild = 20
 
     class Item(val title: String, val how: String)
     class Topic(val icon: String, val title: String, val items: List<Item>)
@@ -142,7 +142,9 @@ object Guide {
             Item("App icon", "Pick a different home-screen icon."),
             Item("Witty lines", "The one-liners the app shows — add your own, delete, or Reset to defaults."),
             Item("Keep me signed in",
-                "More → Keep me signed in. LB signs you out about once a week and after a password change; this signs you straight back in (the Pool shows Signing you back in… meanwhile, and if it can't get through it keeps trying every couple of minutes while the app is open). With fingerprint or face unlock asks for it first; without doesn't. Pick one. Changed your LB password? Sign in once by hand in the app and it saves the new one (it asks first if the username is different). If it can't sign you in, the Pool banner says why, and Recent sign-ins there lists the last few tries. Encrypted and stored only on this phone — never sent anywhere."),
+                "More → Keep me signed in. LB signs you out about once a week and after a password change; this signs you straight back in (the Pool shows Signing you back in… meanwhile, and if it can't get through it keeps trying every couple of minutes while the app is open). With fingerprint or face unlock asks for it first; without doesn't. Pick one. Changed your LB password? Sign in once on Lightning Bolt's page in the app (your password manager can fill it) and it saves the login LB accepted (it asks first if the username is different). If LB ever refused the saved password, the app stops trying by itself and asks you for it once. If it can't sign you in, the Pool banner says why, and Recent sign-ins there lists the last few tries. Encrypted and stored only on this phone — never sent anywhere."),
+            Item("Can't reach Lightning Bolt",
+                "The Pool shows your saved shifts with a grey banner. The app checks again every 20 seconds while it's open; tap the banner to check now. Updated in the Pool only moves when every month of open shifts was read."),
             Item("Hennie holiday", "Your next run of 4+ days off in a row."),
         )),
         Topic("➕", "More → the rest", listOf(

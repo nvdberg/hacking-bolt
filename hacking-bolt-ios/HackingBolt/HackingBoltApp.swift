@@ -141,7 +141,25 @@ final class AppModel: ObservableObject {
     /// No (or too weak a) connection to reach Lightning Bolt: the app keeps showing what it saved, keeps the
     /// session, and updates by itself once LB answers again. Before this, a failed read with no signal looked
     /// like "LB signed you out" — so you were asked to sign in and the app re-read everything like a fresh install.
-    @Published var offline = false
+    @Published var offline = false { didSet { if offline && !oldValue { startOfflineRetry() } } }
+    /// While "No connection" shows but the phone has a network, check again every 20 s instead of waiting for the
+    /// network to change (on steady Wi-Fi it never does, so the banner stayed up although LB was reachable).
+    private var offlineRetry: Task<Void, Never>?
+    private func startOfflineRetry() {
+        guard offlineRetry == nil, !demo else { return }
+        offlineRetry = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                guard let self, !Task.isCancelled else { return }
+                guard self.offline else { self.offlineRetry = nil; return }
+                if self.pathUp && UIApplication.shared.applicationState == .active { await self.reconnect() }
+            }
+        }
+    }
+    /// Signed in by hand while the saved login is marked as refused, and the app couldn't pick up the new one:
+    /// ask for it once, so Keep me signed in works again (otherwise it stays off without saying so).
+    @Published var askLoginAgain = false
+    private var launchCheckPending = true
     private var pathUp = true
     private let pathMonitor = NWPathMonitor()
     private func startNetMonitor() {
@@ -157,15 +175,24 @@ final class AppModel: ObservableObject {
         if !was || offline { Task { await reconnect() } }
     }
     /// Can we reach LB at all? Any HTTP answer = yes (the network is fine); a timeout / no route = no.
+    /// Two tries (HEAD, then GET) — one slow answer used to mean "No connection". A check that was cancelled
+    /// (the app moved on) proves nothing, so it doesn't count as offline either.
     static func lbReachable() async -> Bool {
-        var r = URLRequest(url: URL(string: "https://lblite.lightning-bolt.com/")!, timeoutInterval: 8)
-        r.httpMethod = "HEAD"
-        return (try? await URLSession.shared.data(for: r)) != nil
+        for method in ["HEAD", "GET"] {
+            var r = URLRequest(url: URL(string: "https://lblite.lightning-bolt.com/")!, timeoutInterval: 10)
+            r.httpMethod = method
+            do { _ = try await URLSession.shared.data(for: r); return true }
+            catch let e as URLError where e.code == .cancelled { return true }
+            catch is CancellationError { return true }
+            catch { if Task.isCancelled { return true } }
+        }
+        return false
     }
     /// Back online: pick up where we left off — a light refresh if still signed in, else restore the session.
     private var reconnecting = false
     func reconnect() async {
-        guard !demo, !reconnecting else { offline = false; return }
+        guard !demo else { offline = false; return }
+        guard !reconnecting else { return }                  // one check at a time (a second caller used to clear the banner unchecked)
         reconnecting = true; defer { reconnecting = false }
         guard await Self.lbReachable() else { offline = true; return }
         offline = false
@@ -241,7 +268,11 @@ final class AppModel: ObservableObject {
             if demo { return }                  // in sample-data mode there's no session to wait for
             if await source.isLoggedIn() {
                 loggedIn = true
-                if showLogin && typedLogin == nil && keepOn { noteSignIn("Signed in on Lightning Bolt's page; that login wasn't saved") }
+                launchCheckPending = false
+                if showLogin && typedLogin == nil && keepOn {
+                    noteSignIn("Signed in on Lightning Bolt's page; that login wasn't saved")
+                    if signInIssue == "rejected" { askLoginAgain = true }
+                }
                 showLogin = false
                 if let i = signInIssue, ["failed", "bio", "blocked"].contains(i) { signInIssue = nil }   // whatever it was, it's over
                 commitTypedLogin()                       // signed in by hand → keep the saved login current (before the sign-out flag clears)
@@ -258,13 +289,15 @@ final class AppModel: ObservableObject {
                 offline = true
                 if !hasData { showLogin = true }          // first run offline: the login page says what's wrong
             } else if i == 6 {                            // ~3s and still not signed in
+                if launchCheckPending && keepOn { noteSignIn("Opened the app signed out") }
+                launchCheckPending = false
                 if await autoSignInIfDue() { return }     // Keep me signed in (opt-in)
                 if !hasData { showLogin = true }          // nothing cached and no auto-login → must sign in manually
             }
             i += 1
             // Poll fast (0.5s) while auto-restoring a session; once the login screen is up (waiting on the user),
             // back off to 2.5s so we're not evaluating JS in the web view twice a second forever (battery).
-            try? await Task.sleep(nanoseconds: showLogin ? 2_500_000_000 : 500_000_000)
+            try? await Task.sleep(nanoseconds: (showLogin || i > 20) ? 2_500_000_000 : 500_000_000)   // fast for ~10 s, then easy on the battery
         }
     }
 
@@ -294,7 +327,10 @@ final class AppModel: ObservableObject {
         // After an explicit sign-out (persisted across relaunch), silent "keep me signed in" must not log the previous
         // person back in on a shared phone — only a Face ID match (tapped "Sign in") may.
         let plain = d.bool(forKey: "hb_keep_signed_in") && !d.bool(forKey: "hb_signed_out")
-        guard signInIssue != "rejected" else { return false }
+        guard signInIssue != "rejected" else {
+            if keepOn { noteSignIn("Not tried: the saved password was refused before — sign in once by hand") }
+            return false
+        }
         if wantsBio && !bio && !plain {                   // e.g. locked out after too many tries: say so, don't just fall through
             signInIssue = "bio"; noteSignIn("\(LBCreds.biometryName) wasn't available"); return false
         }
@@ -302,6 +338,8 @@ final class AppModel: ObservableObject {
         autoSigningIn = true; defer { autoSigningIn = false }
         hbLog.log("auto sign-in: start")
         await waitForWebViewIdle()                        // don't navigate under a running refresh
+        await source.waitForPage()
+        if await source.isLoggedIn() { lastAutoTry = nil; return false }   // a slow page that was signed in after all: the watcher takes it from here
         for _ in 0..<40 where UIApplication.shared.applicationState != .active { try? await Task.sleep(nanoseconds: 250_000_000) }
         guard UIApplication.shared.applicationState == .active else { lastAutoTry = nil; return false }   // not in front: ask when it is
         switch await LBCreds.load(reason: "Sign in to Lightning Bolt with \(LBCreds.biometryName)") {
@@ -324,10 +362,10 @@ final class AppModel: ObservableObject {
                 if !(await source.isLoggedIn()) { answer = await source.autoSignIn(username: user, password: pass) } else { answer = .ok }
             }
             switch answer {
-            case .rejected:
-                signInIssue = "rejected"; noteSignIn("Lightning Bolt refused the saved password"); showLogin = true; return false
-            case .blocked:                                // turned away, reason unknown: not resent until you tap
-                signInIssue = "blocked"; noteSignIn("Lightning Bolt turned the sign-in away"); return false
+            case .rejected(let why):
+                signInIssue = "rejected"; noteSignIn("Lightning Bolt refused the saved password" + Self.lbSaid(why)); showLogin = true; return false
+            case .blocked(let why):                       // turned away, reason unknown: not resent until you tap
+                signInIssue = "blocked"; noteSignIn("Lightning Bolt turned the sign-in away" + Self.lbSaid(why)); return false
             case .noAnswer:
                 if !(await Self.lbReachable()) { offline = true; return false }
                 signInIssue = "failed"; noteSignIn("No answer from Lightning Bolt"); return false
@@ -351,6 +389,14 @@ final class AppModel: ObservableObject {
         signInIssue = "failed"
         return false
     }
+
+    /// LB's own explanation, when it gave one (never anything we sent).
+    private static func lbSaid(_ m: String) -> String {
+        let t = m.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? "" : " (it said: \u{201C}\(t.prefix(120))\u{201D})"
+    }
+    /// The login was saved again from More → Keep me signed in (or the ask after a hand sign-in).
+    func loginSavedAgain() { signInIssue = nil; askLoginAgain = false; noteSignIn("Login saved") }
 
     /// Signed in by hand while Keep me signed in is on: save what was typed, so a password changed on the LB
     /// website (or a refused one) is updated without a trip to settings. Only the same username — a colleague
@@ -529,6 +575,42 @@ final class AppModel: ObservableObject {
 
     /// refresh() silently no-ops while a pool refresh / group scan holds the web view — after a WRITE we need
     /// the re-read to actually happen, so wait (≤30s) for the web view to go idle first.
+    /// A pool read that missed some months (even after a retry): keep what we had for those months instead of
+    /// dropping them — a failed December read used to empty December while "Updated" looked fresh.
+    private func keepingMissingMonths(_ built: [OpenShift]) -> [OpenShift] {
+        let miss = Set(source.offersMissing)
+        guard !miss.isEmpty else { return built }
+        let have = Set(built.map(\.id)), today = Self.todayRegina()
+        return (built + openShifts.filter { miss.contains(String($0.iso.prefix(7))) && !have.contains($0.id) && $0.iso >= today })
+            .sorted { $0.iso == $1.iso ? $0.hoursLabel < $1.hoursLabel : $0.iso < $1.iso }
+    }
+
+    /// "Updated" moves when the next three months were all read: a far month that keeps failing (past the published
+    /// roster) must not keep the app on the heavy path forever, but a missing near month must never look fresh.
+    private var offersCompleteEnough: Bool {
+        let t = Self.todayRegina()
+        guard let y = Int(t.prefix(4)), let m = Int(t.dropFirst(5).prefix(2)) else { return source.offersMissing.isEmpty }
+        let near = (0..<3).map { i -> String in let k = (m - 1 + i); return String(format: "%04d-%02d", y + k / 12, k % 12 + 1) }
+        return Set(near).isDisjoint(with: source.offersMissing)
+    }
+
+    /// Slots Lightning Bolt itself listed as offered BY me (kept ~4 months, this phone only): proof that a swap note
+    /// claiming "I offered this" is about a shift I really held, after it has left My Shifts.
+    private static let myOffersKey = "hb_my_offered_slots"
+    static func myOfferedSlots() -> Set<Int> {
+        Set(((UserDefaults.standard.dictionary(forKey: myOffersKey) as? [String: Double]) ?? [:]).keys.compactMap(Int.init))
+    }
+    private func noteMyOffers() {
+        guard let me = Int(userEmp) else { return }
+        let mine = openShifts.filter { $0.offererEmp == me }.map(\.id)
+        guard !mine.isEmpty else { return }
+        var m = (UserDefaults.standard.dictionary(forKey: Self.myOffersKey) as? [String: Double]) ?? [:]
+        let now = Date().timeIntervalSince1970, cutoff = now - 120 * 86400
+        m = m.filter { $0.value > cutoff }
+        for id in mine where m[id] == nil { m[id] = now }
+        UserDefaults.standard.set(m, forKey: Self.myOffersKey)
+    }
+
     func refreshWhenIdle() async {
         var tries = 0
         while (loading || groupScanning || poolRefreshing) && tries < 60 { try? await Task.sleep(nanoseconds: 500_000_000); tries += 1 }
@@ -643,6 +725,7 @@ final class AppModel: ObservableObject {
     /// after that, re-scrape when the data is stale so the pool is current whenever you open the app.
     func onForeground() {
         if !didFirstActivate { didFirstActivate = true; startPeriodic(); return }
+        if offline && !demo { startOfflineRetry(); Task { await reconnect() } }   // back in front: check again now
         if !loggedIn && !demo && started { Task { _ = await autoSignInIfDue() } }   // signed out while away → back in
         if loggedIn {
             Task {
@@ -669,6 +752,7 @@ final class AppModel: ObservableObject {
     }
     func onBackground() {
         periodic?.cancel(); periodic = nil
+        offlineRetry?.cancel(); offlineRetry = nil
         bioDeclined = false                                // reopened → Face ID may be asked again (the Face ID sheet itself doesn't count as leaving)
     }
 
@@ -740,7 +824,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func refresh() async {
+    /// Runs in its own task: a pull or a tab's `.task` being cancelled mid-read made every wait return at once,
+    /// so the read came back empty and looked like "signed out" / "no connection".
+    func refresh() async { await Task { await self.refreshNow() }.value }
+    private func refreshNow() async {
         guard !demo else { return }                                    // sample-data mode: never overwrite with a live fetch
         guard !loading, !groupScanning, !poolRefreshing else { return }   // don't fight a pool refresh / deep scan for the web view
         guard pathUp else { offline = true; return }                   // no connection: keep what we have, retry on reconnect
@@ -788,10 +875,12 @@ final class AppModel: ObservableObject {
         // roster, each already carrying its slot_id), so build the pool straight from it. No stale feed:
         // the dashboard SWAPORTUNITY feed lagged (listing offers already taken) and missed Rapid Response.
         if raw.offersOK != false {                               // a failed offers read keeps the cached pool
-            openShifts = OpenShiftBuilder.build(pending: raw.pending, schedule: schedule, today: Self.todayRegina())
+            openShifts = keepingMissingMonths(OpenShiftBuilder.build(pending: raw.pending, schedule: schedule, today: Self.todayRegina()))
+            noteMyOffers()
         }
         await loadNotOffered()
-        lastUpdated = Date(); rosterReadAt = Date()
+        if raw.offersOK == true && offersCompleteEnough { lastUpdated = Date() }   // "Updated" = the pool was read (see offersCompleteEnough)
+        if !raw.mine.isEmpty { rosterReadAt = Date() }            // a failed roster read mustn't look fresh
         if let w = awaitingPickup, pickupLanded(w.slot) { awaitingPickup = nil }
         for slot in requestedPickups where pickupLanded(slot) { markPickupRequested(slot, landed: true) }
         saveCache()
@@ -1157,7 +1246,7 @@ final class AppModel: ObservableObject {
             guard let tag = Self.parseSwapTag(n.reason), !tag.back, tag.toEmp == me, let from = n.by_emp, from != me,
                   let ret = myShift(slot: tag.slots[0]), let rid = ret.slotID, Self.notStarted(ret.date, ret.start) else { continue }
             let name = roster[from] ?? "A colleague"
-            if let o = openShifts.first(where: { Int($0.id) == n.slot_id }), o.offererEmp == from {
+            if let o = openShifts.first(where: { Int($0.id) == n.slot_id }), o.offererEmp == from, o.directedTo == me {   // LB says it's offered to ME
                 out.append(IncomingSwap(slot: n.slot_id, fromEmp: from, from: name, theirsDate: o.iso, theirsUnit: o.unit,
                                         mine: ret, taken: false, acceptURL: o.acceptURL))
             } else if mine.contains(n.slot_id), !sentBack.contains(rid), !open.contains(rid), let t = myShift(slot: n.slot_id) {
@@ -1172,11 +1261,14 @@ final class AppModel: ObservableObject {
     var swapReturnsForMe: [OpenShift] {
         guard let me = Int(userEmp) else { return [] }
         let open = openSlotIDs, mine = mySlotIDs
-        let myProposals = swapNotes.filter { $0.by_emp == me }.compactMap { n in Self.parseSwapTag(n.reason).map { (n.slot_id, $0) } }
+        let everMine = Set(shiftLog.flatMap { [$0.slotID, $0.slotID2].compactMap { $0 } } + myShifts.flatMap { [$0.slotID, $0.slotID2].compactMap { $0 } })
+            .union(Self.myOfferedSlots())                  // a shift I gave away has left both lists — LB showed it as offered by me
+        let myProposals = swapNotes.filter { $0.by_emp == me && everMine.contains($0.slot_id) }   // a shift I really held
+            .compactMap { n in Self.parseSwapTag(n.reason).map { (n.slot_id, $0) } }
         // The return needs no tag of its own (the colleague may accept and send back on Lightning Bolt itself):
         // it's the shift I asked for, offered by the person I asked, once the shift I gave has left my hands.
         return openShifts.filter { o in
-            guard let r = Int(o.id), let giver = o.offererEmp else { return false }
+            guard let r = Int(o.id), let giver = o.offererEmp, o.directedTo == me else { return false }   // offered to ME in LB
             return myProposals.contains { (s, t) in
                 !t.back && t.toEmp == giver && t.slots.contains(r) && !open.contains(s) && !mine.contains(s)
             }
@@ -1211,7 +1303,7 @@ final class AppModel: ObservableObject {
         let slot = url.absoluteString.components(separatedBy: "swop/").last?.components(separatedBy: "/").first.flatMap(Int.init)
         let wasOpen = slot.map { openSlotIDs.contains($0) } ?? false
         var tries = 0
-        while poolRefreshing && tries < 20 { try? await Task.sleep(nanoseconds: 500_000_000); tries += 1 }
+        while (poolRefreshing || loading || groupScanning) && tries < 60 { try? await Task.sleep(nanoseconds: 500_000_000); tries += 1 }   // a busy app used to skip the read
         let ok = await refreshOpenShifts()
         guard wasOpen, let slot, !(ok && openSlotIDs.contains(slot)) else { return }   // still open → nothing taken
         markPickupRequested(slot)                              // before the re-read, so it can't flash back as "Not offered"
@@ -1223,7 +1315,7 @@ final class AppModel: ObservableObject {
     /// (Never treat it like a pickup — the shift leaving the pool doesn't mean it's mine.)
     func afterDeclineAttempt() async {
         var tries = 0
-        while poolRefreshing && tries < 20 { try? await Task.sleep(nanoseconds: 500_000_000); tries += 1 }
+        while (poolRefreshing || loading || groupScanning) && tries < 60 { try? await Task.sleep(nanoseconds: 500_000_000); tries += 1 }   // a busy app used to skip the read
         _ = await refreshOpenShifts()
         await loadSwapNotes()
     }
@@ -1234,7 +1326,7 @@ final class AppModel: ObservableObject {
         let slot = url.absoluteString.components(separatedBy: "swop/").last?.components(separatedBy: "/").first.flatMap(Int.init)
         let wasOpen = slot.map { openSlotIDs.contains($0) } ?? false
         var tries = 0
-        while poolRefreshing && tries < 20 { try? await Task.sleep(nanoseconds: 500_000_000); tries += 1 }
+        while (poolRefreshing || loading || groupScanning) && tries < 60 { try? await Task.sleep(nanoseconds: 500_000_000); tries += 1 }   // a busy app used to skip the read
         let ok = await refreshOpenShifts()
         await loadSwapNotes()
         if wasOpen, let slot, ok, !openSlotIDs.contains(slot) { await refreshWhenIdle() }
@@ -1382,7 +1474,7 @@ final class AppModel: ObservableObject {
     }
     private func saveRequests() {
         let r = myRequests, url = requestsURL
-        Task.detached(priority: .utility) { if let d = try? JSONEncoder().encode(r) { try? d.write(to: url) } }
+        Task.detached(priority: .utility) { if let d = try? JSONEncoder().encode(r) { try? d.write(to: url, options: .atomic) } }
     }
 
     /// Colleagues who can genuinely take `shift` — the SAME rest/competency rules as the Swap engine's "they can
@@ -1436,11 +1528,11 @@ final class AppModel: ObservableObject {
             guard let t = Self.parseSwapTag(n.reason), t.toEmp == me || n.by_emp == me else { return nil }; return n.slot_id })
         let watched = Set(openShifts.filter { $0.offererEmp == me }.compactMap { Int($0.id) }).union(swapSlots).intersection(openSlotIDs)
         let schedule = MyScheduleModel(myShifts)
-        let built = OpenShiftBuilder.build(pending: pending, schedule: schedule, today: Self.todayRegina())
+        let built = keepingMissingMonths(OpenShiftBuilder.build(pending: pending, schedule: schedule, today: Self.todayRegina()))
         offline = false
-        if built != openShifts { openShifts = built }   // unchanged pool (most 2-min ticks) → no Pool/calendar rebuild
+        if built != openShifts { openShifts = built; noteMyOffers() }   // unchanged pool (most 2-min ticks) → no Pool/calendar rebuild
         await loadNotOffered()
-        lastUpdated = Date()
+        if offersCompleteEnough { lastUpdated = Date() }   // a partial read of the coming months doesn't count as "Updated"
         saveCache()
         hbLog.log("pool refresh: \(self.openShifts.count, privacy: .public) open")
         traceSwapSlots(pending)
@@ -1477,7 +1569,7 @@ final class AppModel: ObservableObject {
         let s = Snapshot(open: openShifts, mine: myShifts, me: userName, updated: lastUpdated ?? Date(), owner: isOwner, assigns: assignments)
         let url = cacheURL
         Task.detached(priority: .utility) {
-            if let d = try? JSONEncoder().encode(s) { try? d.write(to: url) }
+            if let d = try? JSONEncoder().encode(s) { try? d.write(to: url, options: .atomic) }
         }
     }
 
@@ -1541,7 +1633,7 @@ final class AppModel: ObservableObject {
     }
     private func saveLog() {
         let s = LogSnapshot(shifts: shiftLog, owner: userEmp, historyAt: historyLoadedAt, startUsed: Self.historyStart)
-        if let d = try? JSONEncoder().encode(s) { try? d.write(to: logURL) }
+        if let d = try? JSONEncoder().encode(s) { try? d.write(to: logURL, options: .atomic) }
     }
 
     // MARK: - Admin group log (owner-only): the whole group's shifts, backfilled ONCE then cumulative.
@@ -1690,7 +1782,7 @@ final class AppModel: ObservableObject {
     }
     private func saveGroupLog() {
         let s = GroupSnapshot(assigns: groupLog, owner: userEmp, loadedAt: groupLoadedAt, buddies: buddyLog); let url = groupLogURL
-        Task.detached(priority: .utility) { if let d = try? JSONEncoder().encode(s) { try? d.write(to: url) } }   // encode 14k off-main
+        Task.detached(priority: .utility) { if let d = try? JSONEncoder().encode(s) { try? d.write(to: url, options: .atomic) } }   // encode 14k off-main
     }
 
     // v2 (build 98): giver read from LB's history line, not original_emp_id. An older snapshot (v nil) is dropped
@@ -1709,7 +1801,7 @@ final class AppModel: ObservableObject {
     }
     private func saveSwapLog() {
         let s = SwapSnapshot(swaps: swapLog, owner: userEmp, v: Self.swapSnapshotVersion); let url = swapLogURL
-        Task.detached(priority: .utility) { if let d = try? JSONEncoder().encode(s) { try? d.write(to: url) } }
+        Task.detached(priority: .utility) { if let d = try? JSONEncoder().encode(s) { try? d.write(to: url, options: .atomic) } }
     }
 
     /// Recompute the grouped Who's On / Crew data ONCE per data change (not per view render — keeps

@@ -54,6 +54,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nvdberg.workingbolt.data.LBCreds
 import com.nvdberg.workingbolt.data.UpdateChecker
 import com.nvdberg.workingbolt.ui.CalendarScreen
+import com.nvdberg.workingbolt.ui.CredentialsDialog
 import com.nvdberg.workingbolt.ui.CrewScreen
 import com.nvdberg.workingbolt.ui.LaunchScreen
 import com.nvdberg.workingbolt.ui.LoginWebView
@@ -148,6 +149,33 @@ private fun RootScreen(vm: AppViewModel = viewModel()) {
             text = { Text("You signed in as $user, which isn't the login Keep me signed in has saved. Save this one instead?") },
             confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.answerSaveLogin(true) }) { Text("Save") } },
             dismissButton = { androidx.compose.material3.TextButton(onClick = { vm.answerSaveLogin(false) }) { Text("Not now") } },
+        )
+    }
+
+    // Signed in by hand, but the app couldn't pick that login up while the saved one is marked refused:
+    // ask once for it, or Keep me signed in stays off without saying so.
+    var showLoginAgain by remember { mutableStateOf(false) }
+    if (vm.askLoginAgain) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { vm.dismissLoginAgain() },
+            title = { Text("Keep me signed in needs your login") },
+            text = {
+                Text(
+                    "Lightning Bolt refused the saved password earlier, so the app stopped signing you back in by " +
+                        "itself. Enter your Lightning Bolt login once to fix it (your password manager can fill it in).",
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { vm.dismissLoginAgain(); showLoginAgain = true }) { Text("Enter it") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { vm.dismissLoginAgain() }) { Text("Not now") } },
+        )
+    }
+    if (showLoginAgain) {
+        CredentialsDialog(
+            biometric = prefs.biometricLogin,
+            onDismiss = { showLoginAgain = false },
+            onSaved = { vm.loginSavedAgain(); showLoginAgain = false },   // called only after a successful save
         )
     }
 }

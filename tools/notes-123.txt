@@ -1,0 +1,6 @@
+- Keep me signed in: saves the login Lightning Bolt accepts when you sign in by hand (Apple Passwords too)
+- If the saved password was refused, it asks for it once instead of quietly stopping
+- "Can't reach Lightning Bolt" checks again every 20 s; tap it to retry
+- Pool keeps every month when a read partly fails; Updated moves only after a full read
+- Steadier re-read after taking or declining a shift
+- Cleaner list edge under the tab bar

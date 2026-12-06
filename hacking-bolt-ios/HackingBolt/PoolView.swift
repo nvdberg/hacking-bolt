@@ -177,9 +177,12 @@ struct PoolView: View {
                 }
                 .padding(14)
             }
-            .refreshable { await model.refresh(); await model.loadRecentlyTaken() }
+            // its own task: SwiftUI can cancel a pull's task mid-way, which made the read look like "no connection";
+            // and wait for a busy web view instead of silently doing nothing
+            .refreshable { await Task { await model.refreshWhenIdle(); await model.loadRecentlyTaken() }.value }
             .onChange(of: model.poolJumpDate) { _, date in jumpToDate(proxy, date) }
             .onAppear { jumpToDate(proxy, model.poolJumpDate) }
+            .modifier(HardBottomEdge())
         }
     }
 
@@ -756,21 +759,37 @@ struct RecentlyTakenList: View {
     }
 }
 
-/// No / weak signal: the app is showing what it saved and will update by itself once Lightning Bolt answers —
-/// it is NOT signed out, so there's nothing to tap.
+/// No / weak signal: the app is showing what it saved and checks again by itself every 20 s (and on a tap) —
+/// it is NOT signed out.
 struct OfflineBanner: View {
     @EnvironmentObject var model: AppModel
+    @State private var checking = false
     var body: some View {
         if model.offline && !model.demo {
-            HStack(spacing: 8) {
-                Image(systemName: "wifi.slash")
-                Text("No connection — showing saved shifts. Updates by itself when you're back online.")
-                    .font(.caption.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+            Button {
+                guard !checking else { return }
+                checking = true
+                Task { await model.reconnect(); checking = false }
+            } label: {
+                HStack(spacing: 8) {
+                    if checking { ProgressView().controlSize(.small) } else { Image(systemName: "wifi.slash") }
+                    Text(checking ? "Checking the connection…" : "Can't reach Lightning Bolt — showing saved shifts. Tap to try again.")
+                        .font(.caption.weight(.semibold)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Theme.muted).padding(.horizontal, 14).padding(.vertical, 9)
+                .frame(maxWidth: .infinity)
+                .background(Theme.muted.opacity(0.10))
             }
-            .foregroundStyle(Theme.muted).padding(.horizontal, 14).padding(.vertical, 9)
-            .frame(maxWidth: .infinity)
-            .background(Theme.muted.opacity(0.10))
+            .buttonStyle(.plain)
         }
+    }
+}
+
+/// iOS 26's glass tab bar bends and mirrors the list scrolling under it (it read as garbled text). A hard
+/// scroll edge fades the list out under the bar instead.
+struct HardBottomEdge: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) { content.scrollEdgeEffectStyle(.hard, for: .bottom) } else { content }
     }
 }

@@ -6,7 +6,7 @@ import SwiftUI
 /// same build (see CLAUDE.md → "In-app guide"). Bump `Guide.updatedForBuild` when you do.
 /// Crew-facing only — owner/admin features never appear here.
 enum Guide {
-    static let updatedForBuild = 122
+    static let updatedForBuild = 123
 
     struct Item: Identifiable { let id = UUID(); let icon: String; let title: String; let how: String }
     struct Topic: Identifiable { let id = UUID(); let icon: String; let title: String; let items: [Item] }
@@ -123,7 +123,9 @@ enum Guide {
             Item(icon: "app.badge", title: "App icon", how: "Pick a different home-screen icon."),
             Item(icon: "text.quote", title: "Witty lines", how: "The one-liners the app shows — add your own, delete, or Reset to defaults."),
             Item(icon: "key.fill", title: "Keep me signed in",
-                 how: "More → Keep me signed in. LB signs you out about once a week and after a password change; this signs you straight back in (the Pool shows Signing you back in… meanwhile, and if it can't get through it keeps trying every couple of minutes while the app is open). With Face ID asks for your face first; without doesn't. Pick one. Changed your LB password? Sign in once by hand in the app and it saves the new one (it asks first if the username is different). If it can't sign you in, the Pool banner says why, and Recent sign-ins there lists the last few tries. Stored only in this phone's keychain — never sent anywhere, not in iCloud."),
+                 how: "More → Keep me signed in. LB signs you out about once a week and after a password change; this signs you straight back in (the Pool shows Signing you back in… meanwhile, and if it can't get through it keeps trying every couple of minutes while the app is open). With Face ID asks for your face first; without doesn't. Pick one. Changed your LB password? Sign in once on Lightning Bolt's page in the app (Apple Passwords can fill it) and it saves the login LB accepted (it asks first if the username is different). If LB ever refused the saved password, the app stops trying by itself and asks you for it once. If it can't sign you in, the Pool banner says why, and Recent sign-ins there lists the last few tries. Stored only in this phone's keychain — never sent anywhere, not in iCloud."),
+            Item(icon: "wifi.slash", title: "Can't reach Lightning Bolt",
+                 how: "The Pool shows your saved shifts with a grey banner. The app checks again every 20 seconds while it's open; tap the banner to check now. Updated in the Pool only moves when every month of open shifts was read."),
             Item(icon: "sun.max", title: "Hennie holiday", how: "Your next run of 4+ days off in a row."),
         ]),
         Topic(icon: "ellipsis.circle", title: "More → the rest", items: [
