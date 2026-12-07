@@ -243,6 +243,11 @@ final class AppModel: ObservableObject {
             if ProcessInfo.processInfo.environment["DEMO_BUSY"] == "1", let o = openShifts.first(where: { !$0.conflict }) {
                 busyDays = [o.iso: "STARS"]                                 // preview Pieter's busy day
             }
+            if ProcessInfo.processInfo.environment["DEMO_RESTFLAG"] == "1", let o = openShifts.first {   // preview a red-flag (post-call) card
+                openShifts[0] = OpenShift(id: o.id, iso: o.iso, unit: o.unit, offerer: o.offerer, hoursLabel: o.hoursLabel,
+                                          flag: "Post-call · off MICU", conflict: true, acceptURL: URL(string: "https://example.invalid/demo"),
+                                          hasDirect: o.hasDirect, isSplit: o.isSplit)
+            }
             if ProcessInfo.processInfo.environment["DEMO_TAKEN"] == "1" {    // preview Brian's "Recently taken"
                 let t = Self.todayRegina()
                 recentlyTaken = [RecentTake(id: 1, iso: ConflictEngine.addDay(ConflictEngine.addDay(t)), unit: .MICU, when: Date().addingTimeInterval(-25 * 60), taker: "Alex Demo"),
@@ -1487,18 +1492,51 @@ final class AppModel: ObservableObject {
         myShifts.filter { $0.date == s.date && $0.unit == s.unit }.count > 1 ? " \(s.start)–\(s.end)" : ""
     }
 
-    func eligibleColleagues(for shift: MyShift) -> [(emp: Int, name: String)] {
+    /// Someone who could take (part of) my shift. `flags` = the rest rules it would break (post-call, on call the
+    /// next day, working the next morning, another shift or a buddy shift that day). Rest rules are a red flag the
+    /// giver acknowledges, not a block (Nicolaas, 2026-12-07: a colleague post-call / on call the next day wanted to
+    /// cover a few hours). Working at the SAME time, or SICU without SICU experience, still leaves them out.
+    struct GiveCandidate: Identifiable { let emp: Int; let name: String; let flags: [String]; var id: Int { emp } }
+
+    /// Minute interval for a give-away part given as "yyyy-MM-ddTHH:mm:00" timestamps.
+    static func isoWindow(_ a: String, _ b: String) -> MinInterval? {
+        guard a.count >= 16, b.count >= 16, a < b else { return nil }
+        func m(_ x: String) -> Int { ConflictEngine.ordinal(String(x.prefix(10))) * 1440 + ConflictEngine.toMin(String(x.dropFirst(11).prefix(5))) }
+        return MinInterval(s: m(a), e: m(b))
+    }
+
+    /// Everyone who could take `shift` (or just `window` of it), with any rest-rule flags. Unflagged first-class
+    /// candidates are exactly the old eligible list (the Pool / "Everyone" offer still uses only those).
+    func giveCandidates(for shift: MyShift, window w: MinInterval? = nil) -> [GiveCandidate] {
         let d = shift.date
-        let busy     = Set((whoByDay[d] ?? []).map { $0.doc } + buddyDocs(d))
-        let postCall = Set((whoByDay[Self.addDays(d, -1)] ?? []).filter { $0.overnight }.map { $0.doc })
-        let preCall  = Set((whoByDay[Self.addDays(d,  1)] ?? []).filter { $0.overnight }.map { $0.doc })
-        let nextDayBusy = shift.overnight ? Set((whoByDay[Self.addDays(d, 1)] ?? []).map { $0.doc }) : Set<String>()
+        let win = w ?? ConflictEngine.interval(d, shift.start, shift.end, overnight: shift.overnight)
+        let prev = whoByDay[Self.addDays(d, -1)] ?? [], same = whoByDay[d] ?? [], next = whoByDay[Self.addDays(d, 1)] ?? []
+        let buddies = Set(buddyDocs(d))
+        let intoNextDay = win.e > (ConflictEngine.ordinal(d) + 1) * 1440      // the part runs past midnight
         let sicuDocs = sicuDoctors(before: Self.todayRegina())
-        return colleagues.filter { c in
-            if busy.contains(c.name) || postCall.contains(c.name) || preCall.contains(c.name) || nextDayBusy.contains(c.name) { return false }
-            if shift.unit == .SICU && !sicuDocs.contains(c.name) { return false }   // SICU needs prior SICU experience
-            return true
+        func short(_ u: UnitKey) -> String { Units.info[u]?.short ?? u.rawValue }
+        func overlaps(_ a: Assignment) -> Bool {
+            let iv = ConflictEngine.interval(a.date, a.start, a.end, overnight: a.overnight); return iv.s < win.e && iv.e > win.s
         }
+        var out: [GiveCandidate] = []
+        for c in colleagues {
+            let theirs = (prev + same + next).filter { $0.doc == c.name }
+            if theirs.contains(where: overlaps) { continue }                          // on another shift at the same time
+            if shift.unit == .SICU && !sicuDocs.contains(c.name) { continue }         // SICU needs prior SICU experience
+            var f: [String] = []
+            if let p = prev.first(where: { $0.doc == c.name && $0.overnight }) { f.append("Post-call (\(short(p.unit)) the day before)") }
+            for s in same where s.doc == c.name { f.append("Also on \(short(s.unit)) \(s.start)–\(s.end)") }
+            if buddies.contains(c.name) { f.append("Buddy shift that day") }
+            if let n = next.first(where: { $0.doc == c.name && $0.overnight }) { f.append("On call the next day (\(short(n.unit)))") }
+            else if intoNextDay, let n = next.first(where: { $0.doc == c.name }) { f.append("Works the next morning (\(short(n.unit)))") }
+            out.append(GiveCandidate(emp: c.emp, name: c.name, flags: f))
+        }
+        return out
+    }
+
+    /// The clean list: free that day and no rest rule broken (the old rule set — used for pool / "Everyone" offers).
+    func eligibleColleagues(for shift: MyShift) -> [(emp: Int, name: String)] {
+        giveCandidates(for: shift).filter { $0.flags.isEmpty }.map { (emp: $0.emp, name: $0.name) }
     }
 
     /// A fast, lightweight pool refresh: re-fetch ONLY the open-offer list (one light API call — no full

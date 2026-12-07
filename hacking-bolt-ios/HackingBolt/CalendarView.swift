@@ -91,6 +91,8 @@ struct CalendarView: View {
                 if let d = env["DEMO_PANEL_DOCS"] { UserDefaults.standard.set(d == "1", forKey: "hb_panel_doctors") }
                 if let y = env["DEMO_PANEL_Y"].flatMap(Double.init) { panelOffset = CGSize(width: 0, height: y) }
                 if env["DEMO_PANEL"] == "1" { whoISO = todayISO }
+                // DEMO_GIVE=<n>: open the give-away wizard on my n-th upcoming shift (rest-rule flags preview)
+                if let n = env["DEMO_GIVE"].flatMap(Int.init), model.demo, giveable.indices.contains(n) { giveAwayShift = giveable[n] }
             }
             #endif
             .safeAreaInset(edge: .top, spacing: 0) { OfflineBanner() }

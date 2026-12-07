@@ -23,6 +23,7 @@ import com.nvdberg.workingbolt.data.WB_LOG
 import com.nvdberg.workingbolt.model.Assignment
 import com.nvdberg.workingbolt.model.ConflictEngine
 import com.nvdberg.workingbolt.model.Contact
+import com.nvdberg.workingbolt.model.MinInterval
 import com.nvdberg.workingbolt.model.MyScheduleModel
 import com.nvdberg.workingbolt.model.MyPost
 import com.nvdberg.workingbolt.model.MyShift
@@ -1126,19 +1127,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Who's on a buddy shift that day — at work, so not free to take or swap into anything. */
     fun buddyDocs(d: String): List<String> = (buddyByDay[d] ?: emptyList()).map { it.doc }
 
-    fun eligibleColleagues(shift: MyShift): List<Pair<Int, String>> {
-        val d = shift.date
-        val busy = ((whoByDay[d] ?: emptyList()).map { it.doc } + buddyDocs(d)).toHashSet()
-        val postCall = (whoByDay[ConflictEngine.addDays(d, -1)] ?: emptyList()).filter { it.overnight }.map { it.doc }.toHashSet()
-        val preCall = (whoByDay[ConflictEngine.addDays(d, 1)] ?: emptyList()).filter { it.overnight }.map { it.doc }.toHashSet()
-        val nextDayBusy = if (shift.overnight) (whoByDay[ConflictEngine.addDays(d, 1)] ?: emptyList()).map { it.doc }.toHashSet() else hashSetOf()
-        val sicuDocs = whoData.filter { it.unit == UnitKey.SICU && it.date < todayRegina() }.map { it.doc }.toHashSet()
-        return colleagues.filter { (_, name) ->
-            if (name in busy || name in postCall || name in preCall || name in nextDayBusy) return@filter false
-            if (shift.unit == UnitKey.SICU && name !in sicuDocs) return@filter false   // SICU needs prior SICU experience
-            true
-        }
+    /**
+     * Someone who could take (part of) my shift. [flags] = the rest rules it would break (post-call, on call the
+     * next day, working the next morning, another shift or a buddy shift that day). Rest rules are a red flag the
+     * giver acknowledges, not a block (the owner, 2026-12-07: a colleague post-call / on call the next day wanted
+     * to cover a few hours). Working at the SAME time, or SICU without SICU experience, still leaves them out.
+     */
+    data class GiveCandidate(val emp: Int, val name: String, val flags: List<String>)
+
+    /** Minute interval for a give-away part given as "yyyy-MM-ddTHH:mm:00" timestamps; null if it isn't a range. */
+    fun isoWindow(a: String, b: String): MinInterval? {
+        if (a.length < 16 || b.length < 16 || a >= b) return null
+        fun m(x: String) = ConflictEngine.ordinal(x.take(10)) * 1440 + ConflictEngine.toMin(x.substring(11, 16))
+        return MinInterval(m(a), m(b))
     }
+
+    /**
+     * Everyone who could take [shift] (or just [window] of it), with any rest-rule flags. The unflagged ones are
+     * exactly the old eligible list (the Pool / "Everyone" offer still uses only those).
+     */
+    fun giveCandidates(shift: MyShift, window: MinInterval? = null): List<GiveCandidate> {
+        val d = shift.date
+        val win = window ?: ConflictEngine.interval(d, shift.start, shift.end, shift.overnight)
+        val prev = whoByDay[ConflictEngine.addDays(d, -1)] ?: emptyList()
+        val same = whoByDay[d] ?: emptyList()
+        val next = whoByDay[ConflictEngine.addDays(d, 1)] ?: emptyList()
+        val around = prev + same + next
+        val buddies = buddyDocs(d).toHashSet()
+        val intoNextDay = win.e > (ConflictEngine.ordinal(d) + 1) * 1440        // the part runs past midnight
+        val sicuDocs = whoData.filter { it.unit == UnitKey.SICU && it.date < todayRegina() }.map { it.doc }.toHashSet()
+        fun overlaps(a: Assignment): Boolean {
+            val iv = ConflictEngine.interval(a.date, a.start, a.end, a.overnight)
+            return iv.s < win.e && iv.e > win.s                                   // touching ends don't count
+        }
+        val out = ArrayList<GiveCandidate>()
+        for ((emp, name) in colleagues) {
+            if (around.any { it.doc == name && overlaps(it) }) continue              // on another shift at the same time
+            if (shift.unit == UnitKey.SICU && name !in sicuDocs) continue            // SICU needs prior SICU experience
+            val f = ArrayList<String>()
+            prev.firstOrNull { it.doc == name && it.overnight }?.let { f.add("Post-call (${Units.short(it.unit)} the day before)") }
+            for (s in same) if (s.doc == name) f.add("Also on ${Units.short(s.unit)} ${s.start}–${s.end}")
+            if (name in buddies) f.add("Buddy shift that day")
+            val n = next.firstOrNull { it.doc == name && it.overnight }
+            if (n != null) f.add("On call the next day (${Units.short(n.unit)})")
+            else if (intoNextDay) next.firstOrNull { it.doc == name }?.let { f.add("Works the next morning (${Units.short(it.unit)})") }
+            out.add(GiveCandidate(emp, name, f))
+        }
+        return out
+    }
+
+    /** The clean list: free that day and no rest rule broken (the old rule set — used for pool / "Everyone" offers). */
+    fun eligibleColleagues(shift: MyShift): List<Pair<Int, String>> =
+        giveCandidates(shift).filter { it.flags.isEmpty() }.map { it.emp to it.name }
 
     /**
      * The Swap Finder engine. Given a shift I want to trade away, return every viable swap OPTION — a

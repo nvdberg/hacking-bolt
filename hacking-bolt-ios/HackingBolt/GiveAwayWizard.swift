@@ -73,8 +73,21 @@ struct GiveAwayWizard: View {
     private var niceDate: String { let s = fmt(activeShift.date, "EEE, MMM d"); return s.isEmpty ? activeShift.date : s }
     private var note: String { freeText.trimmingCharacters(in: .whitespacesAndNewlines) }
     // Eligibility scans the whole group history — compute it once per shift/data change, not on every note keystroke.
-    @State private var eligible: [(emp: Int, name: String)] = []
-    private var eligibleSig: String { "\(activeShift.date)|\(activeShift.unit.rawValue)|\(activeShift.overnight)|\(model.whoVersion)|\(model.rosterVersion)" }
+    // Everyone who could take it, with rest-rule flags (post-call, on call the next day…): flagged people can still
+    // be picked one by one after a heads-up; "Everyone" (the pool) only goes to the unflagged ones.
+    @State private var candidates: [AppModel.GiveCandidate] = []
+    private var eligible: [(emp: Int, name: String)] { candidates.filter { $0.flags.isEmpty }.map { (emp: $0.emp, name: $0.name) } }
+    private var giveWindow: MinInterval? { effectiveWhole ? nil : AppModel.isoWindow(giveStartISO, giveEndISO) }
+    private var eligibleSig: String { "\(activeShift.date)|\(activeShift.unit.rawValue)|\(activeShift.overnight)|\(model.whoVersion)|\(model.rosterVersion)|\(effectiveWhole)|\(giveStartISO)|\(giveEndISO)|\(pasquaPart.rawValue)" }
+    private func recomputeCandidates() {
+        candidates = model.giveCandidates(for: activeShift, window: giveWindow)
+        let ok = Set(candidates.map(\.emp)); selectedEmps = selectedEmps.filter { ok.contains($0) }   // e.g. now on at the same time
+    }
+    /// Picked people who'd break a rest rule → the heads-up the giver confirms before sending.
+    private var flaggedPicks: [AppModel.GiveCandidate] { everyone ? [] : candidates.filter { selectedEmps.contains($0.emp) && !$0.flags.isEmpty } }
+    private var restWarning: String? {
+        flaggedPicks.isEmpty ? nil : flaggedPicks.map { "\(firstOf($0.emp)): \($0.flags.joined(separator: ", "))" }.joined(separator: "\n")
+    }
     private var oneEmp: Int? { selectedEmps.count == 1 ? selectedEmps.first : nil }
     private func nameOf(_ emp: Int) -> String { model.roster[emp] ?? "" }
     private func firstOf(_ emp: Int) -> String { nameOf(emp).split(separator: " ").first.map(String.init) ?? nameOf(emp) }
@@ -131,7 +144,8 @@ struct GiveAwayWizard: View {
         return everyone ? "Post \(what) on \(niceDate) to the pool?" : "Offer \(what) on \(niceDate) to \(recipientPhrase)?"
     }
     private var confirmMessage: String {
-        let split = effectiveWhole ? "" : "This splits your shift in Lightning Bolt (you keep the rest). "
+        let rest = restWarning.map { "⚠️ Against the rest rules:\n\($0)\nOnly if you've both agreed. Lightning Bolt can still refuse it.\n\n" } ?? ""
+        let split = rest + (effectiveWhole ? "" : "This splits your shift in Lightning Bolt (you keep the rest). ")
         return split + (isGroup ? "Anyone eligible you offered it to can pick it up. You can withdraw it in Lightning Bolt."
                                 : "They'll get it as a pending offer. You can cancel until they accept.")
     }
@@ -150,8 +164,8 @@ struct GiveAwayWizard: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { if phase == .form { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } } }
         }
-        .onAppear { eligible = model.eligibleColleagues(for: activeShift) }
-        .onChange(of: eligibleSig) { _, _ in eligible = model.eligibleColleagues(for: activeShift) }
+        .onAppear { recomputeCandidates() }
+        .onChange(of: eligibleSig) { _, _ in recomputeCandidates() }
         .task {
             if giveStartISO.isEmpty, timeline.count >= 2 { giveStartISO = timeline[timeline.count / 2].iso; giveEndISO = timeline.last!.iso }
             if model.colleagues.isEmpty { await model.loadGroupHistory() }
@@ -198,7 +212,7 @@ struct GiveAwayWizard: View {
             }
             Section("Give it to") {
                 NavigationLink {
-                    RecipientList(colleagues: eligible, everyone: $everyone, selected: $selectedEmps,
+                    RecipientList(colleagues: candidates, everyone: $everyone, selected: $selectedEmps,
                                   cellFor: cellFor, textOne: { openSwapText(askOne($0), cell: cellFor($0) ?? "") },
                                   textMany: { emps in openGroupText(askGroup(), cells: emps.compactMap(cellFor)) })
                 } label: {
@@ -206,6 +220,9 @@ struct GiveAwayWizard: View {
                         Image(systemName: (everyone || selectedEmps.count > 1) ? "person.3.fill" : "person.fill").foregroundStyle(Theme.accent)
                         Text(recipientLabel).foregroundStyle(chosen ? .primary : .secondary)
                     }
+                }
+                if let w = restWarning {
+                    Label { Text(w).font(.caption) } icon: { Image(systemName: "flag.fill") }.foregroundStyle(.red)
                 }
             }
             Section("Note (optional)") {
@@ -226,7 +243,7 @@ struct GiveAwayWizard: View {
             .disabled(!sendable)
             .padding(.horizontal, 16).padding(.bottom, 8)
             .confirmationDialog(confirmTitle, isPresented: $confirming, titleVisibility: .visible) {
-                Button(sendLabel, role: effectiveWhole ? nil : .destructive) { send() }
+                Button(restWarning != nil ? "Offer anyway" : sendLabel, role: (effectiveWhole && restWarning == nil) ? nil : .destructive) { send() }
                 Button("Cancel", role: .cancel) {}
             } message: { Text(confirmMessage) }
         }
@@ -320,7 +337,7 @@ struct GiveAwayWizard: View {
 /// Searchable multi-select recipient picker: "Everyone" (pool) at the top, then tick one or several colleagues.
 /// Three separate text actions (kept distinct): 💬 per person, "Text selected", and "Text everyone who can work it".
 struct RecipientList: View {
-    let colleagues: [(emp: Int, name: String)]
+    let colleagues: [AppModel.GiveCandidate]       // flagged ones (rest rules) get their own section
     @Binding var everyone: Bool
     @Binding var selected: Set<Int>
     let cellFor: (Int) -> String?              // nil → no number on file, hide that person's 💬
@@ -329,12 +346,32 @@ struct RecipientList: View {
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
 
-    private var filtered: [(emp: Int, name: String)] {
+    private var filtered: [AppModel.GiveCandidate] {
         search.isEmpty ? colleagues : colleagues.filter { $0.name.localizedCaseInsensitiveContains(search) }
     }
-    private var allEmps: [Int] { colleagues.map { $0.emp } }
+    private var clean: [AppModel.GiveCandidate] { filtered.filter { $0.flags.isEmpty } }
+    private var flagged: [AppModel.GiveCandidate] { filtered.filter { !$0.flags.isEmpty } }
+    private var allEmps: [Int] { colleagues.filter { $0.flags.isEmpty }.map { $0.emp } }   // "everyone who can work it" = unflagged
     private var textableAll: [Int] { allEmps.filter { cellFor($0) != nil } }
     private var textableSelected: [Int] { Array(selected).filter { cellFor($0) != nil } }
+
+    private func row(_ c: AppModel.GiveCandidate) -> some View {
+        HStack {
+            Image(systemName: selected.contains(c.emp) ? "checkmark.circle.fill" : "circle")
+                .foregroundStyle(selected.contains(c.emp) ? Theme.accent : Theme.muted)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(c.name).foregroundStyle(.primary)
+                if !c.flags.isEmpty { Text(c.flags.joined(separator: " · ")).font(.caption).foregroundStyle(.red) }
+            }
+            Spacer()
+            if cellFor(c.emp) != nil {
+                Button { textOne(c.emp) } label: { Image(systemName: "message.fill").foregroundStyle(Theme.accent) }
+                    .buttonStyle(.borderless)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { everyone = false; if selected.contains(c.emp) { selected.remove(c.emp) } else { selected.insert(c.emp) } }
+    }
 
     var body: some View {
         List {
@@ -350,20 +387,13 @@ struct RecipientList: View {
             } footer: { Text("Offer it to everyone eligible — anyone free that day can pick it up.") }
 
             Section("Or pick one or more (who can take it)") {
-                ForEach(filtered, id: \.emp) { c in
-                    HStack {
-                        Image(systemName: selected.contains(c.emp) ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(selected.contains(c.emp) ? Theme.accent : Theme.muted)
-                        Text(c.name).foregroundStyle(.primary)
-                        Spacer()
-                        if cellFor(c.emp) != nil {
-                            Button { textOne(c.emp) } label: { Image(systemName: "message.fill").foregroundStyle(Theme.accent) }
-                                .buttonStyle(.borderless)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                    .onTapGesture { everyone = false; if selected.contains(c.emp) { selected.remove(c.emp) } else { selected.insert(c.emp) } }
-                }
+                ForEach(clean) { c in row(c) }
+            }
+            if !flagged.isEmpty {
+                Section {
+                    ForEach(flagged) { c in row(c) }
+                } header: { Label("Rest-rule heads-up", systemImage: "flag.fill").foregroundStyle(.red) }
+                  footer: { Text("Free at those hours, but it breaks a rest rule. You can still offer it — you'll confirm first.") }
             }
 
             // The two group-text actions (distinct from the per-person 💬 above).

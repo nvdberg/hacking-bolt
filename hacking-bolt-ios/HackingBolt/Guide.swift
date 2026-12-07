@@ -6,7 +6,7 @@ import SwiftUI
 /// same build (see CLAUDE.md → "In-app guide"). Bump `Guide.updatedForBuild` when you do.
 /// Crew-facing only — owner/admin features never appear here.
 enum Guide {
-    static let updatedForBuild = 123
+    static let updatedForBuild = 124
 
     struct Item: Identifiable { let id = UUID(); let icon: String; let title: String; let how: String }
     struct Topic: Identifiable { let id = UUID(); let icon: String; let title: String; let items: [Item] }
@@ -34,7 +34,7 @@ enum Guide {
             Item(icon: "checkmark.circle", title: "Picking one up",
                  how: "Tap Available → Lightning Bolt's own accept page opens inside the app. Nothing is taken until you accept there. It shows in My Shifts as soon as LB has it."),
             Item(icon: "exclamationmark.triangle", title: "Clash labels",
-                 how: "\"You're on …\", \"Post-call\" or \"Pre-call\" means it overlaps or sits next to one of your shifts. \"You're busy\" = a day you marked busy — tapping asks Take it anyway?"),
+                 how: "\"You're on …\" means it overlaps one of your shifts, so it can't be taken. A red-flagged \"Post-call\" or \"Pre-call\" sits next to one of your calls: it breaks a rest rule, but you can still take it after a heads-up. \"You're busy\" = a day you marked busy — tapping asks Take it anyway?"),
             Item(icon: "calendar", title: "Mini-calendars on top",
                  how: "Your shifts in colour, open shifts as orange squares. Tap a square to jump to it."),
             Item(icon: "clock", title: "Updated · Recently taken",
@@ -60,7 +60,7 @@ enum Guide {
             Item(icon: "arrow.triangle.2.circlepath", title: "Find a swap",
                  how: "Pick your shift → the app lists colleagues who are free that day and have a shift you could take back. Filter by person or unit. Send it with a note; when they accept and send theirs back, it appears in your Pool as Take it."),
             Item(icon: "arrow.up.forward", title: "Give it away",
-                 how: "Offer to everyone eligible (goes to the Pool) or to one person. You can give away part of a shift — note: only a scheduler can merge pieces back."),
+                 how: "Offer to everyone eligible (goes to the Pool) or to one person. You can give away part of a shift — note: only a scheduler can merge pieces back. Colleagues who'd break a rest rule (post-call, on call the next day, another shift that day) are listed under a red flag: you can still offer it to them, after a heads-up. Anyone on another shift at those hours isn't listed."),
             Item(icon: "clock", title: "Split shifts",
                  how: "Two shifts in one day? Pick the part (by its times) under Trading away. Messages and offers name the times, so everyone knows which part."),
             Item(icon: "tray.full", title: "Cancel an offer",

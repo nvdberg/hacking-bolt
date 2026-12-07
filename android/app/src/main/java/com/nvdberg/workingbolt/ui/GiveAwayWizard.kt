@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -24,6 +26,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,6 +60,9 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 private enum class Phase { Form, Sending, DoneOne, DoneGroup, Failed }
+
+/** Rest-rule red flag (post-call, on call the next day…) — breakable after a heads-up, unlike a real overlap. */
+internal val RestRed = Color(0xFFD64545)
 private enum class PasquaPart(val label: String) { Both("24h"), Rapid("Rapid"), Msu("MSU") }
 
 /**
@@ -111,9 +117,20 @@ fun GiveAwayWizard(
     val unitInfo = Units.info[activeShift.unit]
     val whatShort = (if (isPasqua24h) "Pasqua 24h" else Units.short(activeShift.unit)) + vm.splitTimes(activeShift)
     val niceDate = fmt(activeShift.date, "EEE, MMM d")
-    // Eligibility scans the whole group history — computed once per shift / data change (it follows whoByDay,
-    // so a group reload while the wizard is open re-filters the list), not on every note keystroke.
-    val eligible = remember(activeShift, vm.roster, vm.whoByDay) { vm.eligibleColleagues(activeShift) }
+    // A time-split can only go to ONE person or the whole pool — offering a part to several picked people
+    // isn't a thing, so selecting 2+ specific colleagues always hands over the whole shift.
+    val effectiveWhole = giveWhole || (selectedEmps.size >= 2 && !everyone)
+    // Eligibility scans the whole group history — computed once per shift / window / data change (it follows
+    // whoByDay, so a group reload while the wizard is open re-filters the list), not on every note keystroke.
+    // Everyone who could take it, with rest-rule flags (post-call, on call the next day…): flagged people can
+    // still be picked one by one after a heads-up; "Everyone" (the pool) only goes to the unflagged ones.
+    val giveWindow = if (effectiveWhole) null else vm.isoWindow(giveStartISO, giveEndISO)
+    val candidates = remember(activeShift, vm.roster, vm.whoByDay, giveWindow) { vm.giveCandidates(activeShift, giveWindow) }
+    val eligible = remember(candidates) { candidates.filter { it.flags.isEmpty() }.map { it.emp to it.name } }
+    LaunchedEffect(candidates) {                       // e.g. now on at the same time → no longer listed
+        val ok = candidates.map { it.emp }.toHashSet()
+        if (selectedEmps.any { it !in ok }) selectedEmps = selectedEmps.filter { it in ok }.toSet()
+    }
 
     // Day-aware 30-min timeline across the whole shift (handles 24h + overnight): each step carries a full
     // ISO timestamp (correct day) + a label ("08:00", "00:00 (+1)", …).
@@ -135,9 +152,10 @@ fun GiveAwayWizard(
     val oneEmp = selectedEmps.singleOrNull()
     val chosen = everyone || selectedEmps.isNotEmpty()
     val isGroup = everyone || selectedEmps.size >= 2
-    // A time-split can only go to ONE person or the whole pool — offering a part to several picked people
-    // isn't a thing, so selecting 2+ specific colleagues always hands over the whole shift.
-    val effectiveWhole = giveWhole || (selectedEmps.size >= 2 && !everyone)
+    // Picked people who'd break a rest rule → the heads-up the giver confirms before sending.
+    val flaggedPicks = if (everyone) emptyList() else candidates.filter { it.emp in selectedEmps && it.flags.isNotEmpty() }
+    val restWarning: String? = flaggedPicks.takeIf { it.isNotEmpty() }
+        ?.joinToString("\n") { "${firstOf(it.emp)}: ${it.flags.joinToString(", ")}" }
     val partValid = giveStartISO.isNotEmpty() && giveEndISO.isNotEmpty() && giveStartISO < giveEndISO
     val sendable = chosen && (effectiveWhole || partValid)
     val recipientLabel = when {
@@ -329,6 +347,12 @@ fun GiveAwayWizard(
                                 )
                                 Text("›", color = c.muted)
                             }
+                            restWarning?.let { w ->
+                                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(Icons.Filled.Flag, contentDescription = null, tint = RestRed, modifier = Modifier.size(14.dp).padding(top = 2.dp))
+                                    Text(w, fontSize = 12.sp, color = RestRed)
+                                }
+                            }
 
                             SectionLabel("Note (optional)")
                             OutlinedTextField(
@@ -381,15 +405,20 @@ fun GiveAwayWizard(
             },
             text = {
                 Text(
-                    (if (effectiveWhole) "" else "This splits your shift in Lightning Bolt (you keep the rest). ") +
+                    (restWarning?.let { "⚠️ Against the rest rules:\n$it\nOnly if you've both agreed. Lightning Bolt can still refuse it.\n\n" } ?: "") +
+                        (if (effectiveWhole) "" else "This splits your shift in Lightning Bolt (you keep the rest). ") +
                         if (isGroup) "Anyone eligible you offered it to can pick it up. You can withdraw it in Lightning Bolt."
                         else "They'll get it as a pending offer. You can cancel until they accept."
                 )
             },
             confirmButton = {
-                // A split can't be undone from the app, so its action reads as destructive (as on iOS).
+                // A split can't be undone from the app, and a rest-rule break is a red flag, so either action reads
+                // as destructive (as on iOS).
                 TextButton(onClick = { confirming = false; send() }) {
-                    Text(sendLabel, color = if (effectiveWhole) c.accent else Color(0xFFD64545))
+                    Text(
+                        if (restWarning != null) "Offer anyway" else sendLabel,
+                        color = if (effectiveWhole && restWarning == null) c.accent else Color(0xFFD64545),
+                    )
                 }
             },
             dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
@@ -398,7 +427,7 @@ fun GiveAwayWizard(
 
     if (showRecipients) {
         RecipientList(
-            colleagues = eligible,
+            colleagues = candidates,
             everyone = everyone,
             selected = selectedEmps,
             cellFor = ::cellFor,
@@ -535,11 +564,12 @@ private fun DonePane(
 
 /**
  * Searchable multi-select recipient picker: "Everyone" (pool) at the top, then tick one or several
- * colleagues. Only people who can genuinely take the shift are listed.
+ * colleagues. Only people free at those hours are listed; those who'd break a rest rule (post-call, on call the
+ * next day…) get their own red section with their flags.
  */
 @Composable
 private fun RecipientList(
-    colleagues: List<Pair<Int, String>>,
+    colleagues: List<AppViewModel.GiveCandidate>,
     everyone: Boolean,
     selected: Set<Int>,
     cellFor: (Int) -> String?,
@@ -551,9 +581,30 @@ private fun RecipientList(
 ) {
     val c = Theme.colors
     var search by remember { mutableStateOf("") }
-    val filtered = if (search.isBlank()) colleagues else colleagues.filter { it.second.contains(search, true) }
+    val filtered = if (search.isBlank()) colleagues else colleagues.filter { it.name.contains(search, true) }
+    val clean = filtered.filter { it.flags.isEmpty() }
+    val flagged = filtered.filter { it.flags.isNotEmpty() }
     val textableSelected = selected.filter { cellFor(it) != null }
-    val textableAll = colleagues.map { it.first }.filter { cellFor(it) != null }
+    // "Everyone who can work it" = the unflagged ones only.
+    val textableAll = colleagues.filter { it.flags.isEmpty() }.map { it.emp }.filter { cellFor(it) != null }
+
+    @Composable
+    fun PickRow(p: AppViewModel.GiveCandidate) {
+        Row(
+            Modifier.fillMaxWidth().clickable { onToggle(p.emp) }.padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(if (p.emp in selected) "☑" else "☐", color = if (p.emp in selected) c.accent else c.muted)
+            Box(Modifier.size(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(p.name, color = c.ink)
+                if (p.flags.isNotEmpty()) Text(p.flags.joinToString(" · "), fontSize = 12.sp, color = RestRed)
+            }
+            if (cellFor(p.emp) != null) {
+                TextButton(onClick = { onTextOne(p.emp) }) { Text("💬") }
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -579,18 +630,24 @@ private fun RecipientList(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 LazyColumn(Modifier.fillMaxWidth().height(240.dp)) {
-                    items(filtered.size, key = { filtered[it].first }) { i ->
-                        val (emp, name) = filtered[i]
-                        Row(
-                            Modifier.fillMaxWidth().clickable { onToggle(emp) }.padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(if (emp in selected) "☑" else "☐", color = if (emp in selected) c.accent else c.muted)
-                            Box(Modifier.size(8.dp))
-                            Text(name, color = c.ink, modifier = Modifier.weight(1f))
-                            if (cellFor(emp) != null) {
-                                TextButton(onClick = { onTextOne(emp) }) { Text("💬") }
+                    items(clean.size, key = { clean[it].emp }) { i -> PickRow(clean[i]) }
+                    if (flagged.isNotEmpty()) {
+                        item(key = "rest-head") {
+                            Row(
+                                Modifier.padding(top = 12.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(Icons.Filled.Flag, contentDescription = null, tint = RestRed, modifier = Modifier.size(13.dp))
+                                Text("REST-RULE HEADS-UP", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = RestRed)
                             }
+                        }
+                        items(flagged.size, key = { flagged[it].emp }) { i -> PickRow(flagged[i]) }
+                        item(key = "rest-foot") {
+                            Text(
+                                "Free at those hours, but it breaks a rest rule. You can still offer it — you'll confirm first.",
+                                fontSize = 11.sp, color = c.muted, modifier = Modifier.padding(bottom = 6.dp),
+                            )
                         }
                     }
                     if (filtered.isEmpty()) {
