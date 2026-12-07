@@ -444,7 +444,7 @@ struct OpenShiftCard: View {
     private var info: UnitInfo { Units.info[shift.unit] ?? UnitInfo(short: shift.unit.rawValue, full: "", color: .gray) }
     private var free: Bool { !shift.conflict }
     /// Only a rest rule in the way (post-call / pre-call, not on another shift at the same time) → still takeable
-    /// after a red-flag heads-up (Nicolaas, 2026-12-07). "You're on …" (a real overlap) stays untappable.
+    /// after a red-flag heads-up (the owner, 2026-12-07). "You're on …" (a real overlap) stays untappable.
     private var restOnly: Bool { shift.conflict && (shift.flag.hasPrefix("Post-call") || shift.flag.hasPrefix("Pre-call")) }
 
     // Cached formatters (allocating a DateFormatter per card render was ~12 allocs/card while scrolling the pool).

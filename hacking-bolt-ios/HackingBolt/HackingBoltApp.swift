@@ -1494,7 +1494,7 @@ final class AppModel: ObservableObject {
 
     /// Someone who could take (part of) my shift. `flags` = the rest rules it would break (post-call, on call the
     /// next day, working the next morning, another shift or a buddy shift that day). Rest rules are a red flag the
-    /// giver acknowledges, not a block (Nicolaas, 2026-12-07: a colleague post-call / on call the next day wanted to
+    /// giver acknowledges, not a block (the owner, 2026-12-07: a colleague post-call / on call the next day wanted to
     /// cover a few hours). Working at the SAME time, or SICU without SICU experience, still leaves them out.
     struct GiveCandidate: Identifiable { let emp: Int; let name: String; let flags: [String]; var id: Int { emp } }
 
