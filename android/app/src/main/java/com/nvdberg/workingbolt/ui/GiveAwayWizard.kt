@@ -2,7 +2,9 @@ package com.nvdberg.workingbolt.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,7 +63,7 @@ import java.util.Locale
 
 private enum class Phase { Form, Sending, DoneOne, DoneGroup, Failed }
 
-/** Rest-rule red flag (post-call, on call the next day…) — breakable after a heads-up, unlike a real overlap. */
+/** Rest-rule red flag (post-call, on call the next day…) — only an urgent, agreed "Offer anyway" breaks it. */
 internal val RestRed = Color(0xFFD64545)
 private enum class PasquaPart(val label: String) { Both("24h"), Rapid("Rapid"), Msu("MSU") }
 
@@ -565,8 +567,10 @@ private fun DonePane(
 /**
  * Searchable multi-select recipient picker: "Everyone" (pool) at the top, then tick one or several
  * colleagues. Only people free at those hours are listed; those who'd break a rest rule (post-call, on call the
- * next day…) get their own red section with their flags.
+ * next day…) sit greyed under "Not available (rest rules)": a tap does nothing, a long press asks "Offer anyway?"
+ * (urgent cover, both agreed — iOS 126). Once picked, a tap takes them off again.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RecipientList(
     colleagues: List<AppViewModel.GiveCandidate>,
@@ -581,6 +585,7 @@ private fun RecipientList(
 ) {
     val c = Theme.colors
     var search by remember { mutableStateOf("") }
+    var overrideFor by remember { mutableStateOf<AppViewModel.GiveCandidate?>(null) }   // long-pressed "not available" colleague
     val filtered = if (search.isBlank()) colleagues else colleagues.filter { it.name.contains(search, true) }
     val clean = filtered.filter { it.flags.isEmpty() }
     val flagged = filtered.filter { it.flags.isNotEmpty() }
@@ -590,15 +595,29 @@ private fun RecipientList(
 
     @Composable
     fun PickRow(p: AppViewModel.GiveCandidate) {
+        val blocked = p.flags.isNotEmpty()
+        val on = p.emp in selected
         Row(
-            Modifier.fillMaxWidth().clickable { onToggle(p.emp) }.padding(vertical = 10.dp),
+            Modifier.fillMaxWidth()
+                .combinedClickable(
+                    // Not available (a rest rule): a plain tap does nothing; a long press asks "offer it anyway?".
+                    onClick = { if (!blocked || on) onToggle(p.emp) },
+                    onLongClick = { if (blocked && !on) overrideFor = p },
+                )
+                .padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(if (p.emp in selected) "☑" else "☐", color = if (p.emp in selected) c.accent else c.muted)
+            Text(if (on) "☑" else if (blocked) "⊘" else "☐", color = if (on) c.accent else c.muted)
             Box(Modifier.size(8.dp))
             Column(Modifier.weight(1f)) {
-                Text(p.name, color = c.ink)
-                if (p.flags.isNotEmpty()) Text(p.flags.joinToString(" · "), fontSize = 12.sp, color = RestRed)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(p.name, color = if (blocked && !on) c.muted else c.ink)
+                    if (blocked && on) Icon(Icons.Filled.Flag, contentDescription = null, tint = RestRed, modifier = Modifier.size(12.dp))
+                }
+                if (blocked) Text(
+                    "Not available · " + p.flags.joinToString(" · "),
+                    fontSize = 12.sp, color = if (on) RestRed else c.muted,
+                )
             }
             if (cellFor(p.emp) != null) {
                 TextButton(onClick = { onTextOne(p.emp) }) { Text("💬") }
@@ -633,19 +652,12 @@ private fun RecipientList(
                     items(clean.size, key = { clean[it].emp }) { i -> PickRow(clean[i]) }
                     if (flagged.isNotEmpty()) {
                         item(key = "rest-head") {
-                            Row(
-                                Modifier.padding(top = 12.dp, bottom = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(Icons.Filled.Flag, contentDescription = null, tint = RestRed, modifier = Modifier.size(13.dp))
-                                Text("REST-RULE HEADS-UP", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = RestRed)
-                            }
+                            Box(Modifier.padding(top = 12.dp, bottom = 2.dp)) { SectionLabel("Not available (rest rules)") }
                         }
                         items(flagged.size, key = { flagged[it].emp }) { i -> PickRow(flagged[i]) }
                         item(key = "rest-foot") {
                             Text(
-                                "Free at those hours, but it breaks a rest rule. You can still offer it — you'll confirm first.",
+                                "Need to cover urgently? Long-press a greyed name to offer it anyway.",
                                 fontSize = 11.sp, color = c.muted, modifier = Modifier.padding(bottom = 6.dp),
                             )
                         }
@@ -675,4 +687,21 @@ private fun RecipientList(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
     )
+
+    overrideFor?.let { p ->
+        AlertDialog(
+            onDismissRequest = { overrideFor = null },
+            title = { Text("🚩 Against the rest rules") },
+            text = {
+                Text("${p.name}: ${p.flags.joinToString(", ")}.\n\nOffer it anyway? Only if you've both agreed. Lightning Bolt can still refuse it.")
+            },
+            confirmButton = {
+                // onToggle on an unpicked colleague = pick them and clear "everyone".
+                TextButton(onClick = { if (p.emp !in selected) onToggle(p.emp); overrideFor = null }) {
+                    Text("Offer anyway", color = RestRed)
+                }
+            },
+            dismissButton = { TextButton(onClick = { overrideFor = null }) { Text("Cancel") } },
+        )
+    }
 }

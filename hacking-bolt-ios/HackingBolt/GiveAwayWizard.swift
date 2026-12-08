@@ -75,6 +75,9 @@ struct GiveAwayWizard: View {
     // Eligibility scans the whole group history — compute it once per shift/data change, not on every note keystroke.
     // Everyone who could take it, with rest-rule flags (post-call, on call the next day…): flagged people can still
     // be picked one by one after a heads-up; "Everyone" (the pool) only goes to the unflagged ones.
+    #if DEBUG
+    @State private var demoList = false
+    #endif
     @State private var candidates: [AppModel.GiveCandidate] = []
     private var eligible: [(emp: Int, name: String)] { candidates.filter { $0.flags.isEmpty }.map { (emp: $0.emp, name: $0.name) } }
     private var giveWindow: MinInterval? { effectiveWhole ? nil : AppModel.isoWindow(giveStartISO, giveEndISO) }
@@ -155,6 +158,13 @@ struct GiveAwayWizard: View {
             Group {
                 switch phase {
                 case .form:      form
+                    #if DEBUG
+                    .navigationDestination(isPresented: $demoList) {     // DEMO_LIST=1: open "Give it to" straight away (screenshots)
+                        RecipientList(colleagues: candidates, everyone: $everyone, selected: $selectedEmps,
+                                      cellFor: cellFor, textOne: { _ in }, textMany: { _ in })
+                    }
+                    .onAppear { if ProcessInfo.processInfo.environment["DEMO_LIST"] == "1" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { demoList = true } } }
+                    #endif
                 case .sending:   sending
                 case .doneOne, .doneGroup: done
                 case .failed:    failed
@@ -345,6 +355,7 @@ struct RecipientList: View {
     let textMany: ([Int]) -> Void              // group text to the given colleagues
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
+    @State private var overrideFor: AppModel.GiveCandidate?     // long-pressed "not available" colleague, waiting for "Offer anyway"
 
     private var filtered: [AppModel.GiveCandidate] {
         search.isEmpty ? colleagues : colleagues.filter { $0.name.localizedCaseInsensitiveContains(search) }
@@ -356,12 +367,16 @@ struct RecipientList: View {
     private var textableSelected: [Int] { Array(selected).filter { cellFor($0) != nil } }
 
     private func row(_ c: AppModel.GiveCandidate) -> some View {
-        HStack {
-            Image(systemName: selected.contains(c.emp) ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(selected.contains(c.emp) ? Theme.accent : Theme.muted)
+        let blocked = !c.flags.isEmpty, on = selected.contains(c.emp)
+        return HStack {
+            Image(systemName: on ? "checkmark.circle.fill" : (blocked ? "circle.slash" : "circle"))
+                .foregroundStyle(on ? Theme.accent : Theme.muted)
             VStack(alignment: .leading, spacing: 1) {
-                Text(c.name).foregroundStyle(.primary)
-                if !c.flags.isEmpty { Text(c.flags.joined(separator: " · ")).font(.caption).foregroundStyle(.red) }
+                HStack(spacing: 4) {
+                    Text(c.name).foregroundStyle(blocked && !on ? .secondary : .primary)
+                    if blocked && on { Image(systemName: "flag.fill").font(.caption2).foregroundStyle(.red) }
+                }
+                if blocked { Text("Not available · " + c.flags.joined(separator: " · ")).font(.caption).foregroundStyle(on ? .red : .secondary) }
             }
             Spacer()
             if cellFor(c.emp) != nil {
@@ -370,7 +385,13 @@ struct RecipientList: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { everyone = false; if selected.contains(c.emp) { selected.remove(c.emp) } else { selected.insert(c.emp) } }
+        // Not available (a rest rule): a plain tap does nothing; a long press asks "offer it anyway?" (urgent cover).
+        // Once picked, a tap takes them off again.
+        .onTapGesture {
+            if blocked && !on { return }
+            everyone = false; if on { selected.remove(c.emp) } else { selected.insert(c.emp) }
+        }
+        .onLongPressGesture { if blocked && !on { overrideFor = c } }
     }
 
     var body: some View {
@@ -392,8 +413,8 @@ struct RecipientList: View {
             if !flagged.isEmpty {
                 Section {
                     ForEach(flagged) { c in row(c) }
-                } header: { Label("Rest-rule heads-up", systemImage: "flag.fill").foregroundStyle(.red) }
-                  footer: { Text("Free at those hours, but it breaks a rest rule. You can still offer it — you'll confirm first.") }
+                } header: { Text("Not available (rest rules)") }
+                  footer: { Label("Need to cover urgently? Long-press a greyed name to offer it anyway.", systemImage: "hand.tap") }
             }
 
             // The two group-text actions (distinct from the per-person 💬 above).
@@ -413,5 +434,11 @@ struct RecipientList: View {
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search colleagues")
         .navigationTitle("Give it to").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        .alert("🚩 Against the rest rules", isPresented: Binding(get: { overrideFor != nil }, set: { if !$0 { overrideFor = nil } }), presenting: overrideFor) { c in
+            Button("Offer anyway", role: .destructive) { everyone = false; selected.insert(c.emp); overrideFor = nil }
+            Button("Cancel", role: .cancel) { overrideFor = nil }
+        } message: { c in
+            Text("\(c.name): \(c.flags.joined(separator: ", ")).\n\nOffer it anyway? Only if you've both agreed. Lightning Bolt can still refuse it.")
+        }
     }
 }

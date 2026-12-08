@@ -53,6 +53,14 @@ class LBWebSource(context: Context) {
     companion object {
         const val LOGIN_URL = "https://lblite.lightning-bolt.com/dashboard/"
         const val LBLITE_HOST = "lblite.lightning-bolt.com"
+
+        /** LB's sign-in page: the old /login path, or (since Dec 2026) the s2.lightning-bolt.com sign-in host. */
+        fun onSignInPage(url: String?): Boolean {
+            if (url == null) return false
+            val u = android.net.Uri.parse(url)
+            return (u.path ?: "").lowercase(Locale.ROOT).contains("login") ||
+                (u.host ?: "").lowercase(Locale.ROOT).startsWith("s2.")
+        }
         private val REGINA: ZoneId = ZoneId.of("America/Regina")
         private const val CHUNK = 262_144           // 256 KB per bridge hop
 
@@ -322,8 +330,8 @@ class LBWebSource(context: Context) {
      */
     suspend fun harvest(): HarvestResult? {
         loadAndWait(viewerURL(currentMonthDt()))     // start at the 1st of the current month
-        val path = withContext(Dispatchers.Main) { webView.url?.let { android.net.Uri.parse(it).path } }.orEmpty()
-        if (path.lowercase(Locale.ROOT).contains("login")) {   // LB sent us to its sign-in page: signed out, say so now
+        val url = withContext(Dispatchers.Main) { webView.url }
+        if (onSignInPage(url)) {   // LB sent us to its sign-in page (old /login or the s2. host): signed out, say so now
             Log.i(WB_LOG, "harvest: landed on the sign-in page")
             offersMissing = emptyList()
             return HarvestResult(pending = emptyList(), mine = emptyList(), me = "", emp = null, offersOK = false)

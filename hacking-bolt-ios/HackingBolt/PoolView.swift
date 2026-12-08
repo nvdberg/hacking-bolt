@@ -443,9 +443,6 @@ struct OpenShiftCard: View {
     @State private var showNotOffered = false
     private var info: UnitInfo { Units.info[shift.unit] ?? UnitInfo(short: shift.unit.rawValue, full: "", color: .gray) }
     private var free: Bool { !shift.conflict }
-    /// Only a rest rule in the way (post-call / pre-call, not on another shift at the same time) → still takeable
-    /// after a red-flag heads-up (the owner, 2026-12-07). "You're on …" (a real overlap) stays untappable.
-    private var restOnly: Bool { shift.conflict && (shift.flag.hasPrefix("Post-call") || shift.flag.hasPrefix("Pre-call")) }
 
     // Cached formatters (allocating a DateFormatter per card render was ~12 allocs/card while scrolling the pool).
     private static let isoF: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.calendar = Calendar(identifier: .gregorian); f.dateFormat = "yyyy-MM-dd"; f.timeZone = TimeZone(identifier: "UTC"); return f }()
@@ -496,9 +493,6 @@ struct OpenShiftCard: View {
                 } else if free {
                     HStack(spacing: 3) { Text("Available"); Image(systemName: "arrow.up.forward") }
                         .font(.caption.bold()).foregroundStyle(Theme.available)
-                } else if restOnly {
-                    Label { Text(shift.flag) } icon: { Image(systemName: "flag.fill") }
-                        .font(.caption2).foregroundStyle(.red).multilineTextAlignment(.trailing)
                 } else {
                     Text(shift.flag).font(.caption2).foregroundStyle(Theme.muted).multilineTextAlignment(.trailing)
                 }
@@ -513,21 +507,21 @@ struct OpenShiftCard: View {
         .contentShape(Rectangle())
         .onTapGesture {
             if shift.notOffered == true { showNotOffered = true }
-            else if ((free || restOnly) && shift.acceptURL != nil) || declineURL != nil { showConfirm = true }
+            else if (free && shift.acceptURL != nil) || declineURL != nil { showConfirm = true }
         }
         .alert("Unable to accept", isPresented: $showNotOffered) { Button("OK", role: .cancel) {} } message: {
             Text("Not offered to you — Lightning Bolt sent this one to a set list of people. It's here so you can see what's out there.")
         }
-        .confirmationDialog(restOnly && declineURL == nil ? "⚠️ \(shift.flag)" : !free ? "\(shift.offerer) offered you this shift" : busy == nil ? "Pick up this shift?" : "You marked \(fmt(shift.iso, "MMM d")) busy",
+        .confirmationDialog(!free ? "\(shift.offerer) offered you this shift" : busy == nil ? "Pick up this shift?" : "You marked \(fmt(shift.iso, "MMM d")) busy",
                             isPresented: $showConfirm, titleVisibility: .visible) {
-            if free || restOnly, let url = shift.acceptURL { Button(busy == nil && free ? "Continue" : "Take it anyway", role: restOnly ? .destructive : nil) { onAccept(url) } }
+            if free, let url = shift.acceptURL { Button(busy == nil ? "Continue" : "Take it anyway") { onAccept(url) } }
             else if declineURL != nil, let url = shift.acceptURL { Button("Take it anyway") { onAccept(url) } }   // offered to me alone: LB decides
             if let url = declineURL {
                 Button("Decline offer", role: .destructive) { onDecline(url) }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text((busy.map { "\($0)\n\n" } ?? "") + (restOnly ? "That's against the rest rules. Take it only if you're sure.\n\n" : !free ? "\(shift.flag)\n\n" : "") + "\(info.full) · \(fmt(shift.iso, "EEE, MMM d, yyyy")) · \(shift.hoursLabel)\nOffered by \(shift.offerer). You'll still confirm on the scheduler's own screen"
+            Text((busy.map { "\($0)\n\n" } ?? "") + (!free ? "\(shift.flag)\n\n" : "") + "\(info.full) · \(fmt(shift.iso, "EEE, MMM d, yyyy")) · \(shift.hoursLabel)\nOffered by \(shift.offerer). You'll still confirm on the scheduler's own screen"
                  + (declineURL != nil ? " — it opens on your schedule: tap the request, then Accept or Deny (add a note) and Submit." : "."))
         }
     }

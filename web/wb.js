@@ -104,7 +104,7 @@
   const hoursOf = s => { const iv = interval(s.date, s.start, s.end, s.ov); return (iv.e - iv.s) / 60; };
   const hrsLabel = s => { const h = hoursOf(s); return `${s.start}–${s.end} · ${h < 1 ? Math.round(h * 60) + ' min' : (Math.round(h * 2) / 2) + 'h'}`; };
   const fmtH = h => (Math.round(h * 10) / 10).toString().replace(/\.0$/, '');
-  // red rest-rule flag (post-call, on call the next day…): breakable after a heads-up, unlike a real overlap
+  // red rest-rule flag (post-call, on call the next day…) in the give-away list: only an urgent, agreed "Offer anyway" breaks it
   const FLAG = '<svg class="rfl" viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M5 2.5c.6 0 1 .4 1 1V4h11.6c.8 0 1.3.9.8 1.6L16 9l2.4 3.4c.5.7 0 1.6-.8 1.6H6v6.5c0 .6-.4 1-1 1s-1-.4-1-1v-17c0-.6.4-1 1-1z"/></svg>';
 
   // ───────────────────────────── state ─────────────────────────────
@@ -433,10 +433,6 @@
   }
   const pickable = o => o.directed || (!o.conflict && !o.busy);
   const canTake = o => !o.conflict && !o.busy;   // no "take it anyway": a shift that clashes with your days can't be taken from here
-  // …except a rest rule (post-call / pre-call, not on another shift at the same time): a red flag, still takeable
-  // after a heads-up (the owner, 2026-12-07). "You're on …" (a real overlap) stays untakeable. For me is unchanged.
-  const restOnly = o => !!o.conflict && !o.busy && /^(Post-call|Pre-call)/.test(o.flag || '');
-  const takeable = o => canTake(o) || restOnly(o);
   const busyText = b => b.mine ? (b.kind === 'Busy' ? 'You marked this day busy' : `Busy — ${b.kind}`) : `${b.kind} ${b.status === 'approved' ? '(approved)' : 'requested'}`;
   function busyMap() {
     const m = {};
@@ -1048,8 +1044,6 @@ a{color:inherit;text-decoration:none}
 .flag{display:inline-flex;align-items:center;gap:5px;margin-top:7px;font-size:12px;font-weight:700}
 .flag.ok{color:var(--avail)}
 .flag.no{color:var(--muted);font-weight:600}
-.flag.rest{color:var(--rest)}
-.card.clash.rest{opacity:.9}
 .rfl{flex:none;vertical-align:-1px;margin-right:4px}
 .tag{display:inline-block;font-size:10.5px;font-weight:750;padding:2px 7px;border-radius:99px;letter-spacing:.03em;text-transform:uppercase}
 .tag.you{background:color-mix(in srgb,var(--posted) 14%,transparent);color:var(--posted)}
@@ -1261,7 +1255,7 @@ a{color:inherit;text-decoration:none}
 .dcard .tx small{color:var(--muted);font-size:12.5px}
 .dcard .acts{display:flex;flex-direction:column;align-items:stretch;gap:6px}
 .dstat{font-size:11.5px;font-weight:700;margin-top:2px}
-.dstat.posted{color:var(--posted)} .dstat.ok{color:var(--accent)} .dstat.no{color:var(--warn)} .dstat.rest{color:var(--rest)}
+.dstat.posted{color:var(--posted)} .dstat.ok{color:var(--accent)} .dstat.no{color:var(--warn)}
 .confirm{margin-top:8px;padding:12px 14px;border-radius:12px;background:color-mix(in srgb,var(--accent) 7%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 30%,var(--line));font-size:13px}
 .confirm b{display:block;font-size:14px;margin-bottom:4px;color:var(--ink)}
 .confirm p{margin:0 0 10px;color:var(--muted);line-height:1.45}
@@ -1391,7 +1385,13 @@ a{color:inherit;text-decoration:none}
 .rrow:hover{background:var(--panel2)}
 .rrow input{accent-color:var(--accent);width:15px;height:15px;margin:0}
 .rrow .rflags{display:block;color:var(--rest);font-size:11.5px;margin-top:1px}
-.rhead{display:flex;align-items:center;padding:9px 12px 5px;border-top:1px solid var(--line);font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--rest);background:color-mix(in srgb,var(--rest) 6%,transparent)}
+.rrow .rn{display:inline-flex;align-items:center;gap:4px}
+.rrow .rn .rfl{margin:0;color:var(--rest)}
+.rrow.na{cursor:default;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.rrow.na .rlab{flex:1;display:flex;gap:10px;align-items:center;min-width:0;color:var(--muted)}
+.rrow.na .rflags{color:var(--faint)}
+.rrow .nax{flex:none;width:15px;text-align:center;font-size:14px;line-height:15px;color:var(--faint)}
+.rhead{display:flex;align-items:center;padding:9px 12px 5px;border-top:1px solid var(--line);font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:var(--panel2)}
 .rfoot{padding:6px 12px 9px;font-size:11.5px;color:var(--muted);border-top:1px solid var(--line)}
 .restline{display:flex;gap:2px;align-items:flex-start;margin-top:8px;font-size:12.5px;color:var(--rest);line-height:1.4}
 .restline .rfl{margin-top:3px}
@@ -2074,12 +2074,12 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
     if (S.poolSeg === 'posts') { const pb = banners() + `<div class="pbar">${seg}</div>`; return header('Shift Pool', `${plural(myPosts().length, 'shift')} waiting for pickup`, '') + `<div class="view" data-scroll="pool">${pb + swapsBox() + postsView()}</div>`; }
     const card = o => {
       if (o.notOffered) return noCard(o);
-      const u = UNITS[o.unit], ok = pickable(o) && !o.conflict && !o.busy, rest = restOnly(o);
+      const u = UNITS[o.unit], ok = pickable(o) && !o.conflict && !o.busy;
       const flag = o.busy ? busyText(o.busy) : o.flag;
-      return `<button class="card sm ${ok ? '' : rest ? 'clash rest' : 'clash'}" style="--u:${u.color}" data-open="${o.id}" aria-selected="${S.selPool === o.id}">
+      return `<button class="card sm ${ok ? '' : 'clash'}" style="--u:${u.color}" data-open="${o.id}" aria-selected="${S.selPool === o.id}">
           <div class="date"><div class="dw">${DAY[dow(o.date)]}</div><div class="dn">${+o.date.slice(8)}</div></div>
           <div style="min-width:0"><div class="ln1"><span class="pill">${u.short}</span><span class="hrs">${hrsLabel(o)}</span>${o.directed ? '<span class="tag you">For you</span>' : ''}</div>
-            <div class="meta"><span>Offered by ${esc(o.offerer)}</span><span class="flag ${ok ? 'ok' : rest ? 'rest' : 'no'}">${ok ? 'Available' : (rest ? FLAG : '') + esc(flag)}</span></div></div></button>`;
+            <div class="meta"><span>Offered by ${esc(o.offerer)}</span><span class="flag ${ok ? 'ok' : 'no'}">${ok ? 'Available' : esc(flag)}</span></div></div></button>`;
     };
     const col = (title, list, empty, foot) => {
       let last = '', h = `<section class="pcol"><h3>${title}<b>${list.length}</b></h3>`;
@@ -2095,7 +2095,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
         body += `<div class="pday"><div class="pdh"><b>${DAYL[dow(S.poolDay)]}, ${MONTH[+S.poolDay.slice(5, 7) - 1]} ${+S.poolDay.slice(8)}</b><span>${day.length} open${mineThat ? ` · you’re on ${mineThat}` : ''}</span>
           <button class="x" data-pday="${S.poolDay}" title="Close" aria-label="Close">${I.close}</button></div>
           <div class="pdc">${day.map(o => card(o).replace('</button>', `</button>`) + '').join('')}</div>
-          <div class="pda">${day.filter(takeable).map(o => canTake(o) ? `<button class="chipbtn primary" data-take="${o.id}">Take ${UNITS[o.unit].short}</button>` : `<button class="chipbtn danger" data-take="${o.id}" title="${esc(o.flag)} — breaks a rest rule">${FLAG}Take ${UNITS[o.unit].short} anyway</button>`).join('')}</div></div>`;
+          <div class="pda">${day.filter(canTake).map(o => `<button class="chipbtn primary" data-take="${o.id}">Take ${UNITS[o.unit].short}</button>`).join('')}</div></div>`;
       }
     }
     const meCol = col('For me', forMe, all.length ? `Nothing you can take — the ${all.length} open clash with your roster or a day off.` : 'Nothing to take right now.', onlyMe ? takenCard(true) : '');
@@ -2141,16 +2141,16 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
     }
     const sameDay = S.group.filter(g => g.date === o.date && g.unit && !g.buddy).sort((a, b) => WHO_ORDER.indexOf(a.unit) - WHO_ORDER.indexOf(b.unit));
     const who = sameDay.length ? sameDay.map(g => `<div><i style="background:${UNITS[g.unit].color}"></i><span class="u">${UNITS[g.unit].short}</span><span>${esc(g.doc)}${g.emp && g.emp === S.emp || g.doc === S.me ? ' (you)' : ''}</span></div>`).join('') : '<div class="off">Not loaded for this day.</div>';
-    const ok = !o.conflict && !o.busy, rest = restOnly(o);
+    const ok = !o.conflict && !o.busy;
     return `<aside class="detail" style="--u:${u.color}">
       <div class="ln1"><span class="pill">${u.short}</span>${o.directed ? '<span class="tag you">Offered to you</span>' : ''}</div>
       <h2 style="margin-top:8px">${DAYL[dow(o.date)]}, ${MONTH[+o.date.slice(5, 7) - 1]} ${+o.date.slice(8)}</h2>
       <div class="meta">${hrsLabel(o)} · from ${esc(o.offerer)}</div>
-      <div class="flag ${ok ? 'ok' : rest ? 'rest' : 'no'}">${ok ? 'Available — nothing clashes' : rest ? `${FLAG}${esc(o.flag)} — breaks a rest rule` : esc(o.busy ? busyText(o.busy) : o.flag)}</div>
+      <div class="flag ${ok ? 'ok' : 'no'}">${ok ? 'Available — nothing clashes' : esc(o.busy ? busyText(o.busy) : o.flag)}</div>
       <div class="k">Your days around it</div><div class="tl">${tl}</div>
       <div class="k">Who's on that day</div><div class="wl">${who}</div>
       <div class="act">
-        ${ok ? `<button class="chipbtn primary" data-take="${o.id}">Take it</button>` : rest ? `<button class="chipbtn danger" data-take="${o.id}">Take it anyway</button>` : ''}
+        ${ok ? `<button class="chipbtn primary" data-take="${o.id}">Take it</button>` : ''}
         ${DEMO ? '' : `<a class="chipbtn" href="${scheduleURL(o.date)}" target="_blank" rel="noopener">Open that day in Lightning Bolt ${I.ext}</a>`}
       </div>
       <div class="fine">Taking a shift opens Lightning Bolt’s own accept page right here — you confirm it there.</div>
@@ -2479,10 +2479,10 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
     if (open.length && !past) {
       h += `<h3>Open shift${open.length > 1 ? 's' : ''} you could pick up</h3>`;
       for (const o of open) {
-        const u = UNITS[o.unit], ok = !o.conflict && !o.busy, rest = restOnly(o);
+        const u = UNITS[o.unit], ok = !o.conflict && !o.busy;
         h += `<div class="dcard" style="--u:${u.color}"><span class="ubar"></span><div class="tx"><b>${u.full}${o.directed ? ' <span class="tag you">For you</span>' : ''}</b><small>${hrsLabel(o)} · from ${esc(o.offerer)}</small>
-          <span class="dstat ${ok ? 'ok' : rest ? 'rest' : 'no'}">${ok ? 'Nothing clashes' : (rest ? FLAG : '') + esc(o.busy ? busyText(o.busy) : o.flag)}</span></div>
-          ${ok ? `<div class="acts"><button class="chipbtn primary" data-take="${o.id}">Take it</button></div>` : rest ? `<div class="acts"><button class="chipbtn danger" data-take="${o.id}">Take it anyway</button></div>` : ''}</div>`;
+          <span class="dstat ${ok ? 'ok' : 'no'}">${ok ? 'Nothing clashes' : esc(o.busy ? busyText(o.busy) : o.flag)}</span></div>
+          ${ok ? `<div class="acts"><button class="chipbtn primary" data-take="${o.id}">Take it</button></div>` : ''}</div>`;
       }
     }
     // busy + time off
@@ -2719,8 +2719,35 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
       if (t.guntil != null) { S.G.until = e.target.value; drawGive(); }
       if (t.gpick != null) { e.target.checked ? S.G.sel.add(t.gpick) : S.G.sel.delete(t.gpick); S.G.everyone = false; drawGive(); }
     });
+    // Long press (~500 ms) or right-click on a greyed "Not available" row → the rest-rule override ask.
+    let hold = null;
+    const naRow = e => { const r = e.target.closest && e.target.closest('[data-gna]'); return r && !e.target.closest('a,button,input') ? r : null; };
+    const unhold = () => { if (hold) { clearTimeout(hold.t); hold = null; } };
+    giveEl.addEventListener('pointerdown', e => {
+      unhold(); const r = naRow(e); if (!r || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      hold = { x: e.clientX, y: e.clientY, t: setTimeout(() => { hold = null; giveOverride(r.dataset.gna); }, 500) };
+    });
+    giveEl.addEventListener('pointermove', e => { if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 8) unhold(); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) giveEl.addEventListener(ev, unhold);
+    giveEl.addEventListener('scroll', unhold, true);
+    giveEl.addEventListener('contextmenu', e => {
+      const r = naRow(e); if (!r) return;
+      e.preventDefault(); const fired = !hold; unhold();
+      if (!fired || !xEl) giveOverride(r.dataset.gna);          // a touch long-press may fire both: ask once
+    });
     root.appendChild(giveEl); drawGive();
     if (!DIR) loadDirectory().then(() => { if (giveEl && S.G && S.G.phase === 'form') drawGive(); });
+  }
+  // "🚩 Against the rest rules" → Offer anyway picks them (and clears Everyone); the confirm step still warns again.
+  function giveOverride(emp) {
+    const G = S.G; if (!G || G.phase !== 'form' || G.sel.has(emp)) return;
+    const x = giveCandidatesFor(giveEligShift(G), giveWindow(G, giveCalc())).find(k => String(k.emp) === String(emp));
+    if (!x || !x.flags.length) return;
+    xAsk({
+      title: '🚩 Against the rest rules', yes: 'Offer anyway', no: 'Cancel', danger: true,
+      text: `${x.name}: ${x.flags.join(', ')}.\n\nOffer it anyway? Only if you’ve both agreed. Lightning Bolt can still refuse it.`,
+      onYes: () => { if (S.G === G) { G.everyone = false; G.sel.add(x.emp); drawGive(); } },
+    });
   }
   function closeGive() { if (giveEl) { giveEl.remove(); giveEl = null; S.G = null; } }
   function timeline(s) {
@@ -2772,7 +2799,14 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
     const list = elig.filter(match), flaggedList = cands.filter(x => x.flags.length && match(x));
     const flaggedPicks = G.everyone ? [] : cands.filter(x => x.flags.length && G.sel.has(x.emp));
     const restWarn = flaggedPicks.length ? flaggedPicks.map(x => `${firstName(x.name)}: ${x.flags.join(', ')}`).join('\n') : null;
-    const rrow = x => `<div class="rrow"><label><input type="checkbox" data-gpick="${x.emp}" ${G.sel.has(x.emp) ? 'checked' : ''}><span>${esc(x.name)}${x.flags.length ? `<small class="rflags">${esc(x.flags.join(' · '))}</small>` : ''}</span></label>${textBtn(cellOf(x.emp), giveAskOne(x.name, c), '', 'ic')}</div>`;
+    // Not available (a rest rule): greyed, a plain click does nothing; hold ~½ s (or right-click) → "Offer anyway?"
+    // (urgent cover, both agreed — iOS 126). Once picked it's a normal ticked row with a red flag; untick to drop it.
+    const rrow = x => {
+      const blocked = x.flags.length > 0, on = G.sel.has(x.emp), txt = textBtn(cellOf(x.emp), giveAskOne(x.name, c), '', 'ic');
+      const cap = blocked ? `<small class="rflags">Not available · ${esc(x.flags.join(' · '))}</small>` : '';
+      if (blocked && !on) return `<div class="rrow na" data-gna="${x.emp}" title="Not available — hold or right-click to offer it anyway"><span class="rlab"><span class="nax" aria-hidden="true">⊘</span><span>${esc(x.name)}${cap}</span></span>${txt}</div>`;
+      return `<div class="rrow"><label><input type="checkbox" data-gpick="${x.emp}" ${on ? 'checked' : ''}><span><span class="rn">${esc(x.name)}${blocked ? FLAG : ''}</span>${cap}</span></label>${txt}</div>`;
+    };
     const niceDate = `${DAYL[dow(s.date)]}, ${MONTH[+s.date.slice(5, 7) - 1]} ${+s.date.slice(8)}`;
     let body = '';
     if (G.phase === 'form' || G.phase === 'confirm') {
@@ -2789,11 +2823,11 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
       body += `<h3>Give it to</h3>
         <button class="pickall ${G.everyone ? 'on' : ''}" data-gall aria-pressed="${G.everyone}"><span class="ck"></span><span><b>Everyone who can work it</b><small>${elig.length} colleague${elig.length === 1 ? '' : 's'} free that day — whoever’s eligible can grab it</small></span></button>
         <label class="search" style="margin:10px 0 6px">${I.search}<input type="search" data-gq placeholder="Find a colleague" value="${esc(G.q)}" aria-label="Find a colleague"></label>
-        <div class="rlist">${list.length || flaggedList.length ? list.map(rrow).join('') + (flaggedList.length ? `<div class="rhead">${FLAG}Rest-rule heads-up</div>${flaggedList.map(rrow).join('')}<div class="rfoot">Free at those hours, but it breaks a rest rule. You can still offer it — you’ll confirm first.</div>` : '') : `<div class="off" style="padding:10px">${cands.length ? 'No match.' : 'Nobody is free at those hours by the roster (on another shift then' + (s.unit === 'SICU' ? ', or no SICU yet' : '') + ').'}</div>`}</div>
+        <div class="rlist">${list.length || flaggedList.length ? list.map(rrow).join('') + (flaggedList.length ? `<div class="rhead">Not available (rest rules)</div>${flaggedList.map(rrow).join('')}<div class="rfoot">Need to cover urgently? Long-press (or right-click) a greyed name to offer it anyway.</div>` : '') : `<div class="off" style="padding:10px">${cands.length ? 'No match.' : 'Nobody is free at those hours by the roster (on another shift then' + (s.unit === 'SICU' ? ', or no SICU yet' : '') + ').'}</div>`}</div>
         ${restWarn ? `<div class="restline">${FLAG}<span>${esc(restWarn).replace(/\n/g, '<br>')}</span></div>` : ''}
         ${(() => { const pickedC = [...G.sel].map(cellOf).filter(Boolean), allC = elig.map(x => cellOf(x.emp)).filter(Boolean);
           return pickedC.length || allC.length > 1 ? `<div class="acts2 txtrow">${pickedC.length ? textBtn(pickedC, pickedC.length === 1 ? giveAskOne(nameOfEmp([...G.sel].find(e => cellOf(e))), c) : giveAskGroup(c), pickedC.length === 1 ? `Text ${esc(firstName(nameOfEmp([...G.sel].find(e => cellOf(e)))))}` : `Text the ${pickedC.length} picked`) : ''}${allC.length > 1 ? textBtn(allC, giveAskGroup(c), `Text everyone free (${allC.length})`) : ''}<span class="fine" style="margin:0">Opens Messages — a quick heads-up before (or instead of) offering it in LB.</span></div>` : ''; })()}
-        <div class="fine">Listed: everyone not on another shift at those hours${s.unit === 'SICU' ? ' who has worked SICU' : ''}. Everyone who can work it = only the rested ones (not working that day, not post-call or pre-call${s.ov ? ', not on the next day' : ''}); anyone who’d break a rest rule is under the red flag.</div>
+        <div class="fine">Listed: everyone not on another shift at those hours${s.unit === 'SICU' ? ' who has worked SICU' : ''}. Everyone who can work it = only the rested ones (not working that day, not post-call or pre-call${s.ov ? ', not on the next day' : ''}); anyone who’d break a rest rule is greyed as Not available.</div>
         <h3>Note (optional)</h3><textarea data-gnote rows="2" maxlength="300" placeholder="Add a note">${esc(G.note)}</textarea>
         ${G.everyone ? '<div class="fine">Posted to the pool. Lightning Bolt can’t attach a note to a pool post — Working-Bolt keeps yours and shows it in the Pool.</div>' : ''}`;
     }
@@ -3411,18 +3445,10 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
   // ── Take a shift: Lightning Bolt's own accept page in a sheet, like the app's AcceptSheet. The user's click on
   // LB's Accept button is the only thing that takes it; Working-Bolt just refreshes when the sheet closes.
   let takeEl = null, takeLive = false;
-  function openTake(id, anyway) {
+  function openTake(id) {
     const o = S.open.find(x => String(x.id) === String(id));
     if (!o) { flash('That shift is gone — someone took it.'); return; }
-    if (!takeable(o)) { flash('That shift clashes with your days, so it can’t be taken from here.'); return; }
-    if (!canTake(o) && !anyway) {                 // only a rest rule in the way → a red-flag heads-up first
-      const u0 = UNITS[o.unit];
-      return xAsk({
-        title: `⚠️ ${o.flag}`, yes: 'Take it anyway', danger: true,
-        text: `That’s against the rest rules. Take it only if you’re sure.\n\n${u0.full} · ${DAYL[dow(o.date)]}, ${MONTH[+o.date.slice(5, 7) - 1]} ${+o.date.slice(8)}, ${o.date.slice(0, 4)} · ${hrsLabel(o)}\nOffered by ${o.offerer}. You’ll still confirm on Lightning Bolt’s own accept page.`,
-        onYes: () => { xClose(); openTake(o.id, true); },
-      });
-    }
+    if (!canTake(o)) { flash('That shift clashes with your days, so it can’t be taken from here.'); return; }
     closeTake(true);
     const u = UNITS[o.unit], clash = o.conflict || o.busy;
     takeEl = document.createElement('div'); takeEl.className = 'sheetbg';
@@ -4236,7 +4262,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
     ['Shift Pool', [
       ['All · For me · My posts', 'All = every shift posted on Lightning Bolt, including ones sent to a set list that leaves you out (marked “Not offered to you”: you can see them but not take them). For me = only the ones that don’t clash with your roster or a busy day. My posts = shifts you’ve offered, with Withdraw.'],
       ['Picking one up', 'Take it opens Lightning Bolt’s own accept page in a window here. Nothing is taken until you accept there. It shows in My Shifts as soon as Lightning Bolt has it.'],
-      ['Clash labels', '“You’re on …” means it overlaps one of your shifts, so it can’t be taken. A red-flagged “Post-call” or “Pre-call” sits next to one of your calls: it breaks a rest rule, but you can still take it after a heads-up. “You’re busy” = a day you marked busy.'],
+      ['Clash labels', '“You’re on …”, “Post-call” or “Pre-call” means it overlaps or sits next to one of your shifts. “You’re busy” = a day you marked busy.'],
       ['Mini-calendars', 'Your shifts in colour, open shifts as orange squares. Click a square to jump to that shift.'],
       ['Swaps box', 'Swaps sent to you (Accept / Decline), the return half of a swap you sent (Take it), and swaps that didn’t go through (OK). Accept, Decline and Take it open Lightning Bolt’s own page: click the request there → Accept or Deny → Submit.'],
       ['Recently taken', 'Shifts picked up in the last 2 days and who took them, so a shift that vanished was taken, not lost. Turn it off in Settings.'],
@@ -4251,7 +4277,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
     ]],
     ['Swaps & give-aways', [
       ['Ask to swap', 'Every month the roster is out for, as mini calendars. Your shifts show their number of possible swaps (⇄ N); coloured squares mark the units you could swap into. Click a day to see who’s working it, then Ask to swap, Ask to pick up or Text. Change picks a different shift of yours.'],
-      ['Give it away', 'To everyone eligible (it goes to the Pool) or to the people you pick. You can give away part of a shift. Note: only a scheduler can merge pieces back. Colleagues who’d break a rest rule (post-call, on call the next day, another shift that day) are listed under a red flag: you can still offer it to them, after a heads-up. Anyone on another shift at those hours isn’t listed.'],
+      ['Give it away', 'To everyone eligible (it goes to the Pool) or to the people you pick. You can give away part of a shift. Note: only a scheduler can merge pieces back. Colleagues who’d break a rest rule (post-call, on call the next day, another shift that day) show greyed as Not available. Urgent cover: hold (or right-click) a greyed name → “Offer anyway” (only if you’ve both agreed). Anyone on another shift at those hours isn’t listed.'],
       ['From anywhere', 'Click your shift in My Shifts, hold (or right-click) it in Who’s On, or use Crew → Swap or give away.'],
       ['Text colleagues', 'Text one person, Text all on a day, or Text everyone free. Opens Messages on a Mac or iPhone; elsewhere the message is copied for you. Numbers are read when needed and never saved.'],
       ['Cancel an offer', 'Pool → My posts → Withdraw, or the day panel → Withdraw.'],

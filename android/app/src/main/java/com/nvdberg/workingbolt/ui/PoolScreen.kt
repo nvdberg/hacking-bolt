@@ -27,7 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -283,7 +282,7 @@ fun PoolScreen(vm: AppViewModel, prefs: Prefs) {
                     items(shown, key = { it.id }) { s ->
                         OpenShiftCard(s, busy = vm.busyNote(s.iso)) {
                             if (s.notOffered == true) notOfferedTap = true
-                            else if (((!s.conflict || restOnly(s)) && s.acceptURL != null) || declineURL(vm, s) != null) acceptTarget = s
+                            else if ((!s.conflict && s.acceptURL != null) || declineURL(vm, s) != null) acceptTarget = s
                         }
                     }
                     if (shown.isEmpty() && !vm.loading) {
@@ -336,22 +335,14 @@ fun PoolScreen(vm: AppViewModel, prefs: Prefs) {
     acceptTarget?.let { s ->
         val info = Units.info[s.unit]
         val busy = vm.busyNote(s.iso)
-        val rest = restOnly(s)
-        val canTake = (!s.conflict || rest) && s.acceptURL != null
+        val canTake = !s.conflict && s.acceptURL != null
         val decline = declineURL(vm, s)
         AlertDialog(
             onDismissRequest = { acceptTarget = null },
-            title = {
-                Text(
-                    if (rest && decline == null) "⚠️ ${s.flag}"
-                    else if (!canTake || s.conflict) "${s.offerer} offered you this shift"
-                    else if (busy == null) "Pick up this shift?" else "You marked ${fmt(s.iso, "MMM d")} busy"
-                )
-            },
+            title = { Text(if (!canTake) "${s.offerer} offered you this shift" else if (busy == null) "Pick up this shift?" else "You marked ${fmt(s.iso, "MMM d")} busy") },
             text = {
                 Text(
-                    (busy?.let { "$it\n\n" } ?: "") +
-                        (if (rest) "That's against the rest rules. Take it only if you're sure.\n\n" else if (s.conflict) "${s.flag}\n\n" else "") +
+                    (busy?.let { "$it\n\n" } ?: "") + (if (s.conflict) "${s.flag}\n\n" else "") +
                         "${info?.full ?: s.unit.name} · ${fmt(s.iso, "EEE, MMM d, yyyy")} · ${s.hoursLabel}\n" +
                         "Offered by ${s.offerer}. You'll still confirm on the scheduler's own screen" +
                         (if (decline != null) " — it opens on your schedule: tap the request, then Accept or Deny (add a note) and Submit." else "."),
@@ -370,12 +361,7 @@ fun PoolScreen(vm: AppViewModel, prefs: Prefs) {
                                         else AcceptTarget(it)
                         }
                         acceptTarget = null
-                    }) {
-                        Text(
-                            if (canTake && busy == null && !rest) "Continue" else "Take it anyway",
-                            color = if (rest) MaterialTheme.colorScheme.error else Color.Unspecified,
-                        )
-                    }
+                    }) { Text(if (canTake && busy == null) "Continue" else "Take it anyway") }
                 }
             },
             dismissButton = { TextButton(onClick = { acceptTarget = null }) { Text("Cancel") } },
@@ -413,13 +399,6 @@ fun PoolScreen(vm: AppViewModel, prefs: Prefs) {
         }
     }
 }
-
-/**
- * Only a rest rule in the way (post-call / pre-call, not on another shift at the same time) → still takeable after
- * a red-flag heads-up (the owner, 2026-12-07). "You're on …" (a real overlap) stays untappable.
- */
-private fun restOnly(s: OpenShift): Boolean =
-    s.conflict && (s.flag.startsWith("Post-call") || s.flag.startsWith("Pre-call"))
 
 /** LB's Deny link for a shift offered to me alone (a trade / direct offer); null for ordinary pool offers. */
 private fun declineURL(vm: AppViewModel, s: OpenShift): String? {
@@ -608,13 +587,12 @@ private fun OpenShiftCard(shift: OpenShift, busy: String? = null, onTap: () -> U
     val info = Units.info[shift.unit]
     val color = info?.color ?: Color.Gray
     val free = !shift.conflict
-    val rest = restOnly(shift)
 
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(if (free) c.panel else color.copy(alpha = 0.13f))
-            .clickable(enabled = free || (rest && shift.acceptURL != null) || shift.notOffered == true) { onTap() },
+            .clickable(enabled = free || shift.notOffered == true) { onTap() },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(5.dp).height(84.dp).background(color))
@@ -661,11 +639,6 @@ private fun OpenShiftCard(shift: OpenShift, busy: String? = null, onTap: () -> U
                 }
             } else if (free) {
                 Text("Available ↗", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.available)
-            } else if (rest) {                        // a rest-rule break: red flag, still takeable after a heads-up
-                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Icon(Icons.Filled.Flag, contentDescription = null, tint = RestRed, modifier = Modifier.size(12.dp).padding(top = 1.dp))
-                    Text(shift.flag, fontSize = 11.sp, color = RestRed, textAlign = TextAlign.End)
-                }
             } else {
                 Text(shift.flag, fontSize = 11.sp, color = c.muted, textAlign = TextAlign.End)
             }

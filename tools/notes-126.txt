@@ -1,0 +1,2 @@
+Give away: colleagues who would break a rest rule show greyed as Not available; for urgent cover, long-press a name to offer it anyway
+Pool: post-call / pre-call shifts are not available again
