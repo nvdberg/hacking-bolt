@@ -186,7 +186,7 @@ fun GiveAwayWizard(
             val groupEmps = if (everyone) eligible.map { it.first } else selectedEmps.toList()
             val out = when {
                 !effectiveWhole && everyone ->                       // time-split → the pool
-                    vm.giveAwayPart(activeShift, giveStartISO, giveEndISO, null, true, note)
+                    vm.giveAwayPart(activeShift, giveStartISO, giveEndISO, null, true, note, everyoneEmps = groupEmps)
                 !effectiveWhole && oneEmp != null ->                 // time-split → one colleague
                     vm.giveAwayPart(activeShift, giveStartISO, giveEndISO, oneEmp, false, note)
                 isGroup -> vm.giveAwayToGroup(activeShift, groupEmps, note)   // whole shift → pool / picked group

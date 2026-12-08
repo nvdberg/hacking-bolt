@@ -387,10 +387,14 @@
   async function loadLive() {
     const emp = S.emp, y = +today.slice(0, 4);
     // the next 14 months of open shifts, 4 at a time
-    const months = Array.from({ length: 14 }, (_, i) => addMonths(ymOf(today), i));
+    const months = Array.from({ length: 14 }, (_, i) => addMonths(ymOf(today), i)), missing = [];
     const pagesP = pool(4, months, async ym => {
       const s = ym.replace('-', '') + '01', e = ym.replace('-', '') + String(daysIn(ym)).padStart(2, '0');
-      try { return await api(`/schedule/range/?start_date=${s}&end_date=${e}&listed=true&emp_id=${emp}&only_pending=true`); } catch (err) { if (err.session) throw err; return []; }
+      const url = `/schedule/range/?start_date=${s}&end_date=${e}&listed=true&emp_id=${emp}&only_pending=true`;
+      for (let i = 0; i < 2; i++) {                       // one retry; a month that still fails is kept from the last read
+        try { return await api(url); } catch (err) { if (err.session) throw err; }
+      }
+      missing.push(ym); return [];
     });
     const mineP = Promise.all([y, y + 1].map(yy => api(`/schedule/range/?start_date=${yy}0101&end_date=${yy}1231&listed=true&emp_id=${emp}`)));
     // Who's On / Crew: two weeks back → four months ahead (a whole year is ~9 MB; this window is what you scan)
@@ -419,7 +423,15 @@
       if (a.emp_id != null && String(a.emp_id) !== emp) continue;
       requests.push({ id: a.request_id, date: String(a.request_date || '').slice(0, 10), status: String(a.status || '').toLowerCase(), kind: a.assign_display_name || 'Request', note: a.message || '', decision: a.decision_note || a.response_message || '' });
     }
-    return { mine, open, group: groupRaw ? group : null, requests };
+    return { mine, open, group: groupRaw ? group : null, requests, missing };
+  }
+  // A month whose pool read failed keeps the open shifts we already had for it (iOS/Android 123): a failed read
+  // must never empty a month of the Pool.
+  function keepMissingMonths(fresh, missing) {
+    if (!missing.length) return fresh;
+    const have = new Set(fresh.map(o => o.id));
+    const kept = (S.open || []).filter(o => missing.includes(o.date.slice(0, 7)) && !have.has(o.id) && o.date >= today);
+    return fresh.concat(kept).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : toMin(a.start) - toMin(b.start));
   }
 
   // ───────────────────────────── derived ─────────────────────────────
@@ -3626,7 +3638,8 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
       const t = parseTag(n.reason), from = String(n.by_emp);
       if (!t || t.back || t.to !== String(S.emp) || from === String(S.emp)) continue;
       const ret = mySlot(t.slots[0]); if (!ret || !notStarted(ret)) continue;
-      const o = S.open.find(x => String(x.id) === String(n.slot_id) && String(x.offererEmp) === from);
+      // LB itself must say it's offered to ME (the shared note alone isn't proof — iOS/Android 123)
+      const o = S.open.find(x => String(x.id) === String(n.slot_id) && String(x.offererEmp) === from && x.directed);
       if (o) out.push({ slot: String(n.slot_id), from, name: nameOf(from), date: o.date, unit: o.unit, mine: ret, taken: false });
       else if (mine.has(String(n.slot_id)) && !ret.pending && !sentBack.has(String(ret.slot)) && !open.has(String(ret.slot))) {
         const th = mySlot(n.slot_id); if (th) out.push({ slot: String(n.slot_id), from, name: nameOf(from), date: th.date, unit: th.unit, mine: ret, taken: true });
@@ -3636,7 +3649,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
   }
   function swapReturns() {
     const open = openIds(), mine = mySlots(), props = myProposals();
-    return S.open.filter(o => o.offererEmp && props.some(p => p.tag.to === String(o.offererEmp) && p.tag.slots.includes(String(o.id)) && !open.has(p.slot) && !mine.has(p.slot)));
+    return S.open.filter(o => o.offererEmp && o.directed && props.some(p => p.tag.to === String(o.offererEmp) && p.tag.slots.includes(String(o.id)) && !open.has(p.slot) && !mine.has(p.slot)));
   }
   function declinedSwaps() {
     const mine = mySlots(), out = [];
@@ -4976,12 +4989,15 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
       } else if (!AUTH) await captureToken();
       if (!AUTH || !S.emp) throw Object.assign(new Error('session'), { session: true });
       const d = await loadLive();
-      S.mine = d.mine; S.open = d.open; if (d.group) S.group = d.group; S.requests = d.requests;
+      S.mine = d.mine; S.open = keepMissingMonths(d.open, d.missing); if (d.group) S.group = d.group; S.requests = d.requests;
+      // "Updated" only when the next three months were all read (a far month past the published roster may fail)
+      const near = [0, 1, 2].map(i => addMonths(ymOf(today), i)), nearOK = !near.some(m => d.missing.includes(m));
       if (!S.me) S.me = (S.group.find(g => g.emp === S.emp) || S.mine[0] || {}).doc || S.relayName || '';
       derive();
-      S.loaded = true; S.loadedAt = Date.now(); S.status = 'ok'; S.slow = false; S.updated = stampNow();
+      S.loaded = true; S.loadedAt = Date.now(); S.status = 'ok'; S.slow = false; if (nearOK) S.updated = stampNow();
       loadTaken(); loadSwapNotes(); loadNotOffered(); loadMyPickups();
       if (!d.group) S.note = 'Who’s On didn’t load this time — refresh to try again.';
+      else if (!nearOK) S.note = 'Part of the Pool didn’t load this time (showing what we had) — refresh to try again.';
     } catch (err) {
       if (err && err.session && await autoSignIn()) { AUTH = ''; S.status = 'idle'; S.note = ''; setTimeout(refresh, 400); return; }
       AUTH = err && err.session ? '' : AUTH;

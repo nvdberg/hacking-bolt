@@ -194,7 +194,9 @@ final class AppModel: ObservableObject {
         guard !demo else { offline = false; return }
         guard !reconnecting else { return }                  // one check at a time (a second caller used to clear the banner unchecked)
         reconnecting = true; defer { reconnecting = false }
-        guard await Self.lbReachable() else { offline = true; return }
+        let up = await Self.lbReachable()
+        if Task.isCancelled { return }                        // the app moved on (e.g. went to the background): proves nothing — keep the banner as it was
+        guard up else { offline = true; return }
         offline = false
         hbLog.log("back online")
         if loggedIn {
@@ -218,6 +220,8 @@ final class AppModel: ObservableObject {
         guard !started else { return }
         started = true
         #if DEBUG
+        // Test hook: launch with `-testSignOut` to sign out the normal way (shows LB's sign-in page). Inert in Release.
+        if CommandLine.arguments.contains("-testSignOut") { started = false; signOut(); return }
         // Screenshot/preview hook: launch with `-demoShot` (+ optional DEMO_TAB env) to drop straight
         // into sample-data mode on a chosen tab. Inert in Release; the arg is never passed in production.
         if CommandLine.arguments.contains("-demoShot") {
@@ -847,7 +851,7 @@ final class AppModel: ObservableObject {
             hbLog.log("refresh: empty — keeping cache")
             if !(await source.hasToken()) {
                 // No token: LB signed us out — OR the page never loaded (no / weak signal). Only the first is a sign-out.
-                if await Self.lbReachable() { offline = false; sessionLost() }
+                if await Self.lbReachable(), !Task.isCancelled { offline = false; sessionLost() }   // a cancelled check proves nothing
                 else { offline = true; hbLog.log("refresh: can't reach LB — offline, keeping session + cache") }
             }
             return
@@ -1379,7 +1383,7 @@ final class AppModel: ObservableObject {
     /// Give away PART of ANY shift (day or 24h/overnight). LB has no one-step partial give-away, so: split the shift
     /// into segments (all stay MINE), re-harvest to get the give-segment's fresh slot_id, then offer just that
     /// segment. `giveStartISO`/`giveEndISO` = full "yyyy-MM-ddTHH:mm:00" timestamps of the portion to hand off.
-    func giveAwayPart(shift: MyShift, giveStartISO: String, giveEndISO: String, toEmp: Int?, everyone: Bool, note: String) async -> LBWebSource.WriteOutcome {
+    func giveAwayPart(shift: MyShift, giveStartISO: String, giveEndISO: String, toEmp: Int?, everyone: Bool, everyoneEmps: [Int] = [], note: String) async -> LBWebSource.WriteOutcome {
         guard !demo else { return .init(ok: false, message: "Sample data — nothing is posted in the preview.") }
         guard let slot = shift.slotID, let myEmp = Int(userEmp) else { return .init(ok: false, message: "This shift has no id — pull to refresh and retry.") }
         let shiftStartISO = "\(shift.date)T\(shift.start):00"
@@ -1399,7 +1403,9 @@ final class AppModel: ObservableObject {
         guard let part = myShifts.first(where: { ($0.date == gDate || $0.date == shift.date) && $0.start == gStart && $0.end == gEnd && $0.slotID != nil }) else {
             return .init(ok: false, message: "The shift was split, but I couldn't find the new part to offer — give that part away from My Shifts.")
         }
-        if everyone { return await giveAwayToGroup(shift: part, toEmps: eligibleColleagues(for: part).map { $0.emp }, note: note, reason: nil) }
+        // "Everyone" = exactly the people the wizard showed as free for these hours (worked out around the shift's own
+        // day). Re-working it out for the new part would shift it a day for a part after midnight (Fable review, 126).
+        if everyone { return await giveAwayToGroup(shift: part, toEmps: everyoneEmps, note: note, reason: nil) }
         if let emp = toEmp { return await giveAway(shift: part, toEmp: emp, note: note, reason: nil) }
         return .init(ok: false, message: "No recipient chosen.")
     }

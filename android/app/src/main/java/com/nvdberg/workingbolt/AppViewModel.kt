@@ -1274,6 +1274,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         toEmp: Int?,
         everyone: Boolean,
         note: String,
+        everyoneEmps: List<Int> = emptyList(),
     ): LBWebSource.WriteOutcome {
         val slot = shift.slotID
             ?: return LBWebSource.WriteOutcome(false, "This shift has no id — pull to refresh and retry.")
@@ -1306,7 +1307,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             "The shift was split, but I couldn't find the new part to offer — give that part away from My Shifts.",
         )
         return when {
-            everyone -> giveAwayToGroup(part, eligibleColleagues(part).map { it.first }, note, null)
+            // "Everyone" = exactly the people the wizard showed as free for these hours (worked out around the shift's
+            // own day); re-working it out for the new part would shift it a day for a part after midnight (iOS 127).
+            everyone -> giveAwayToGroup(part, everyoneEmps, note, null)
             toEmp != null -> giveAway(part, toEmp, note, null)
             else -> LBWebSource.WriteOutcome(false, "No recipient chosen.")
         }

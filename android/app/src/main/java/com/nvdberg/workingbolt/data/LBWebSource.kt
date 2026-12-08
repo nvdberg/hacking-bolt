@@ -53,6 +53,10 @@ class LBWebSource(context: Context) {
     companion object {
         const val LOGIN_URL = "https://lblite.lightning-bolt.com/dashboard/"
         const val LBLITE_HOST = "lblite.lightning-bolt.com"
+        /** LB's s2 sign-in host (Dec 2026): a hand-typed login there is read too. */
+        const val S2_HOST = "s2.lightning-bolt.com"
+        /** A plain lblite address with no app script (LB answers 404): where the saved login is sent from. */
+        const val QUIET_URL = "https://lblite.lightning-bolt.com/robots.txt"
 
         /** LB's sign-in page: the old /login path, or (since Dec 2026) the s2.lightning-bolt.com sign-in host. */
         fun onSignInPage(url: String?): Boolean {
@@ -163,7 +167,7 @@ class LBWebSource(context: Context) {
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) &&
                     WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
-                    url?.let { android.net.Uri.parse(it).host } == LBLITE_HOST) {
+                    url?.let { android.net.Uri.parse(it).host } in setOf(LBLITE_HOST, S2_HOST)) {
                     view?.evaluateJavascript(TYPED_LOGIN_JS, null)
                 }
                 CookieManager.getInstance().flush()
@@ -186,15 +190,15 @@ class LBWebSource(context: Context) {
         // that's how a changed LB password gets picked up without re-entering it in More. The same channel
         // carries the login LB itself accepted (its own POST /api/v1/login answered 200 — see TOKEN_CAPTURE_JS).
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            WebViewCompat.addWebMessageListener(this, "WBLogin", setOf("https://$LBLITE_HOST")) { _, message, origin, isMainFrame, _ ->
-                if (!isMainFrame || origin.host != LBLITE_HOST) return@addWebMessageListener
+            WebViewCompat.addWebMessageListener(this, "WBLogin", setOf("https://$LBLITE_HOST", "https://$S2_HOST")) { _, message, origin, isMainFrame, _ ->
+                if (!isMainFrame || origin.host !in setOf(LBLITE_HOST, S2_HOST)) return@addWebMessageListener
                 val o = runCatching { json.parseToJsonElement(message.data ?: "").jsonObject }.getOrNull()
                     ?: return@addWebMessageListener
                 val u = o["u"]?.jsonPrimitive?.content.orEmpty().trim(); val p = o["p"]?.jsonPrimitive?.content.orEmpty()
                 if (u.isNotEmpty() && p.isNotEmpty()) onTypedLogin?.invoke(u, p)
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                WebViewCompat.addDocumentStartJavaScript(this, TYPED_LOGIN_JS, setOf("https://$LBLITE_HOST"))
+                WebViewCompat.addDocumentStartJavaScript(this, TYPED_LOGIN_JS, setOf("https://$LBLITE_HOST", "https://$S2_HOST"))
             }
         }
     }
@@ -262,6 +266,12 @@ class LBWebSource(context: Context) {
         waitForPage()                                        // a page still loading would kill the request
         val host = withContext(Dispatchers.Main) { webView.url?.let { android.net.Uri.parse(it).host } }
         if (host != LBLITE_HOST) loadAndWait(LOGIN_URL)
+        // Signed out, LB's dashboard now hops to its s2 sign-in host (Dec 2026). Send the login from a plain lblite
+        // page that has no app script to redirect it, and never from anywhere but lblite.
+        val now = withContext(Dispatchers.Main) { webView.url }
+        if (now?.let { android.net.Uri.parse(it).host } != LBLITE_HOST || onSignInPage(now)) loadAndWait(QUIET_URL)
+        val there = withContext(Dispatchers.Main) { webView.url?.let { android.net.Uri.parse(it).host } }
+        if (there != LBLITE_HOST) { Log.i(WB_LOG, "autoSignIn: not on lblite"); lastSignInStatus = 0; return SignInResult.NoAnswer }
         val body = """
             try {
               const c = new AbortController(); setTimeout(() => c.abort(), 25000);
@@ -967,13 +977,14 @@ private val TYPED_LOGIN_JS = """
     (function(){
       if (window.__wbTyped) return; window.__wbTyped = true;
       function grab(){ try {
-        var u = document.getElementById('login_name'), p = document.getElementById('login_pwd');
-        if (u && p && u.value && p.value && window.WBLogin) WBLogin.postMessage(JSON.stringify({u: u.value, p: p.value}));
+        var u = document.getElementById('login_name') || document.querySelector('input[name=txtUserName]'),
+            p = document.getElementById('login_pwd') || document.querySelector('input[name=txtUserPass]');   // s2 form
+        if (u && p && u.value && p.value && u.value !== 'Username' && window.WBLogin) WBLogin.postMessage(JSON.stringify({u: u.value, p: p.value}));
       } catch(e){} }
       document.addEventListener('click', function(e){ var t = e.target;
         if (t && t.closest && t.closest('#submit_button, .login-button, button[type=submit], input[type=submit]')) grab(); }, true);
       document.addEventListener('submit', function(){ grab(); }, true);
       document.addEventListener('keydown', function(e){ var t = e.target;
-        if (e.key === 'Enter' && t && (t.id === 'login_pwd' || t.id === 'login_name')) grab(); }, true);
+        if (e.key === 'Enter' && t && (t.id === 'login_pwd' || t.id === 'login_name' || t.name === 'txtUserPass' || t.name === 'txtUserName')) grab(); }, true);
     })();
 """.trimIndent()

@@ -326,7 +326,7 @@ struct GiveAwayWizard: View {
             let out: LBWebSource.WriteOutcome
             let groupEmps = everyone ? eligible.map { $0.emp } : Array(selectedEmps)
             if !effectiveWhole, everyone {                                   // time-split → the pool
-                out = await model.giveAwayPart(shift: activeShift, giveStartISO: giveStartISO, giveEndISO: giveEndISO, toEmp: nil, everyone: true, note: note)
+                out = await model.giveAwayPart(shift: activeShift, giveStartISO: giveStartISO, giveEndISO: giveEndISO, toEmp: nil, everyone: true, everyoneEmps: groupEmps, note: note)
             } else if !effectiveWhole, let e = oneEmp {                      // time-split → one colleague
                 out = await model.giveAwayPart(shift: activeShift, giveStartISO: giveStartISO, giveEndISO: giveEndISO, toEmp: e, everyone: false, note: note)
             } else if isGroup {                                             // whole shift → pool or the picked group

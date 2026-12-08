@@ -24,6 +24,11 @@ final class LBWebSource: NSObject, ObservableObject {
 
     static let loginURL = URL(string: "https://lblite.lightning-bolt.com/dashboard/")!
     /// LB's sign-in page: the old /login path, or (since Dec 2026) the s2.lightning-bolt.com sign-in host.
+    /// A plain lblite address with no app script on it (LB answers 404): somewhere to send the saved login from
+    /// that won't redirect to the s2 sign-in host mid-request.
+    static let quietURL = URL(string: "https://lblite.lightning-bolt.com/robots.txt")!
+    /// Hosts whose sign-in form we read a hand-typed login from: lblite, and LB's s2 sign-in host.
+    static let signInHosts: Set<String> = ["lblite.lightning-bolt.com", "s2.lightning-bolt.com"]
     static func onSignInPage(_ u: URL?) -> Bool {
         guard let u else { return false }
         return u.path.lowercased().contains("login") || (u.host?.lowercased().hasPrefix("s2.") ?? false)
@@ -59,6 +64,10 @@ final class LBWebSource: NSObject, ObservableObject {
         let username = username.trimmingCharacters(in: .whitespacesAndNewlines)
         await waitForPage()                                  // a page still loading would kill the request
         if webView.url?.host != Self.loginURL.host { await load(Self.loginURL) }
+        // Signed out, LB's dashboard now hops to its s2 sign-in host (Dec 2026). Send the login from a plain lblite
+        // page that has no app script to redirect it, and never from anywhere but lblite.
+        if webView.url?.host != Self.loginURL.host || Self.onSignInPage(webView.url) { await load(Self.quietURL) }
+        guard webView.url?.host == Self.loginURL.host else { hbLog.log("autoSignIn: not on lblite"); return .noAnswer }
         let js = """
         try {
           const c = new AbortController(); setTimeout(() => c.abort(), 30000);
@@ -108,14 +117,15 @@ final class LBWebSource: NSObject, ObservableObject {
     static let typedLoginJS = """
     (function(){
       function grab(){ try {
-        var u = document.getElementById('login_name'), p = document.getElementById('login_pwd');
-        if (u && p && u.value && p.value) window.webkit.messageHandlers.lbLogin.postMessage({u: u.value, p: p.value});
+        var u = document.getElementById('login_name') || document.querySelector('input[name=txtUserName]'),
+            p = document.getElementById('login_pwd') || document.querySelector('input[name=txtUserPass]');   // s2 form
+        if (u && p && u.value && p.value && u.value !== 'Username') window.webkit.messageHandlers.lbLogin.postMessage({u: u.value, p: p.value});
       } catch(e){} }
       document.addEventListener('click', function(e){ var t = e.target;
         if (t && t.closest && t.closest('#submit_button, .login-button, button[type=submit], input[type=submit]')) grab(); }, true);
       document.addEventListener('submit', function(){ grab(); }, true);
       document.addEventListener('keydown', function(e){ var t = e.target;
-        if (e.key === 'Enter' && t && (t.id === 'login_pwd' || t.id === 'login_name')) grab(); }, true);
+        if (e.key === 'Enter' && t && (t.id === 'login_pwd' || t.id === 'login_name' || t.name === 'txtUserPass' || t.name === 'txtUserName')) grab(); }, true);
     })();
     """
 
@@ -784,10 +794,14 @@ private final class TypedLoginRelay: NSObject, WKScriptMessageHandler {
     weak var source: LBWebSource?
     init(_ s: LBWebSource) { source = s }
     func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.host == LBWebSource.loginURL.host,
+        // lbLogin (typed on the form) may come from lblite or LB's s2 sign-in host; lbLoginOK (LB's own API answer) from lblite only.
+        let host = message.frameInfo.securityOrigin.host
+        let allowed = message.name == "lbLogin" ? LBWebSource.signInHosts.contains(host) : host == LBWebSource.loginURL.host
+        guard message.frameInfo.isMainFrame, allowed,
               let d = message.body as? [String: Any], let u = d["u"] as? String, let p = d["p"] as? String,
               !u.isEmpty, !p.isEmpty else { return }
         let user = u.trimmingCharacters(in: .whitespacesAndNewlines)
+        hbLog.log("login seen (\(message.name, privacy: .public)) on \(host, privacy: .public)")   // never the values
         Task { @MainActor [weak source] in source?.onTypedLogin?(user, p) }
     }
 }

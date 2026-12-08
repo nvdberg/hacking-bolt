@@ -1,0 +1,1 @@
+Fixes: Keep me signed in works with Lightning Bolt's new sign-in page; "Everyone" for part of a shift after midnight goes to exactly who was shown; offline banner steadier
