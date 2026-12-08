@@ -23,6 +23,11 @@ final class LBWebSource: NSObject, ObservableObject {
     }()
 
     static let loginURL = URL(string: "https://lblite.lightning-bolt.com/dashboard/")!
+    /// LB's sign-in page: the old /login path, or (since Dec 2026) the s2.lightning-bolt.com sign-in host.
+    static func onSignInPage(_ u: URL?) -> Bool {
+        guard let u else { return false }
+        return u.path.lowercased().contains("login") || (u.host?.lowercased().hasPrefix("s2.") ?? false)
+    }
     static func viewerURL(_ dt: String) -> URL { URL(string: "https://lblite.lightning-bolt.com/viewer/?dt=\(dt)")! }
 
     override init() {
@@ -141,7 +146,7 @@ final class LBWebSource: NSObject, ObservableObject {
     /// `loadGroupHistory`, so harvest stays light and fast.
     func harvest() async throws -> HarvestResult {
         await load(Self.viewerURL(Self.currentMonthDt()))       // start at the 1st of the current month
-        if webView.url?.path.lowercased().contains("login") == true {   // LB sent us to its sign-in page: signed out, say so now (not ~17 s later)
+        if Self.onSignInPage(webView.url) {   // LB sent us to its sign-in page: signed out, say so now (not ~17 s later)
             hbLog.log("harvest: landed on the sign-in page")
             return HarvestResult(pending: [], mine: [], me: "", emp: nil, offersOK: false)
         }
@@ -278,7 +283,10 @@ final class LBWebSource: NSObject, ObservableObject {
         const r = await fetch(url, { headers: { Authorization: auth }, signal: c.signal }); clearTimeout(t); if (!r.ok) return null;
         const j = await r.json(); return Array.isArray(j) ? j : (j.data || j.slots || []);
       } catch(e){ return null; } }
-    async function getRows(url, auth){ const a = await getRows1(url, auth); return a !== null ? a : await getRows1(url, auth); }   // one retry
+    // getRows = one retry. (Keep comments on their own line: poolJS is glued in front of other scripts, so a
+    // trailing comment here would swallow their first line — build 123 lost `const D = window.LbsAppData` that way.)
+    async function getRows(url, auth){ const a = await getRows1(url, auth); return a !== null ? a : await getRows1(url, auth); }
+
     """
 
     // One fetch per month across the roster; dedup by slot_id. Same query the human-icon widget makes.

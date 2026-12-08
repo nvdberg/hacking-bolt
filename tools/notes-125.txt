@@ -1,0 +1,1 @@
+Fix: the Pool and My Shifts stopped updating since build 123 (and could loop on "Setting up" after signing out)
