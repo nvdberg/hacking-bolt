@@ -22,6 +22,7 @@ struct CalendarView: View {
     @State private var pendingPasqua: (rapid: MyShift, msu: MyShift)?
     @State private var swapLaunch: SwapLaunch?               // present the shared Swap/give-away screen on this shift
     @State private var shareItem: ShareItem?            // .ics export → share sheet
+    @State private var showRequests = false             // My Requests (time off) — same screen as More → Time Off Requests
     @State private var whoISO: String?                  // double-tapped day → floating Who's On panel
     @State private var panelOffset = CalendarView.lastPanelOffset
     private static var lastPanelOffset: CGSize = .zero  // where the panel was dragged — kept while the app runs
@@ -117,6 +118,10 @@ struct CalendarView: View {
                     .disabled(log.isEmpty)
                 }
                 // (Give-away shortcut removed — tap a shift in the grid to swap or give it away.)
+                ToolbarItem(placement: .topBarTrailing) {     // My Requests: add, cancel, see pending / approved
+                    Button { showRequests = true } label: { Image(systemName: "calendar.badge.minus") }
+                        .tint(Theme.muted).accessibilityLabel("My Requests")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { if let url = ICSExporter.writeFile(shifts: log) { shareItem = ShareItem(url: url) } }
                         label: { Image(systemName: "square.and.arrow.up") }
@@ -125,6 +130,12 @@ struct CalendarView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("This Month") { jumpTick += 1 }
                         .font(.footnote.weight(.medium)).tint(Theme.muted)
+                }
+            }
+            .sheet(isPresented: $showRequests) {
+                NavigationStack {
+                    TimeOffView()
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { showRequests = false } } }
                 }
             }
             .sheet(isPresented: $pickGiveAway) {

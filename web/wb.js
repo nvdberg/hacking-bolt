@@ -161,7 +161,7 @@
     offerTargets: store.get('offerTargets', {}),
     multi: [],                                     // My Shifts: days picked together (drag / Shift / ⌘-click)
     taken: null, showTaken: store.get('showTaken', true) !== false, takenOpen: false,
-    openTab: store.get('openTab', 'last'), poolDefault: store.get('poolDefault', 'all'), postsMode: store.get('postsMode', 'auto'), setPage: null,
+    openTab: store.get('openTab', 'last'), poolDefault: store.get('poolDefault', 'all'), postsMode: store.get('postsMode', 'auto'), setPage: null, rqShifts: store.get('reqShifts', false), rqView: 'list', rqSel: null, rqTop: null,
     swapNotes: [], swapSeen: store.get('swapSeen', []), swapSettled: store.get('swapSettled', []), swapDismissed: store.get('swapDismissed', []),
     notOffered: null, myPickups: null, calSub: null, calSubState: 'idle', toNew: null,
     crewSeg: 'side', hist: store.get('hist', null), histBusy: false, histFailed: false,
@@ -207,7 +207,11 @@
       { id: -2, date: addDays(today, 41), status: 'pending', kind: 'Time Off', note: 'Family visit' },
       { id: -3, date: addDays(today, 42), status: 'pending', kind: 'Time Off', note: 'Family visit' },
       { id: -4, date: addDays(today, 18), status: 'pending', kind: 'Night Off', note: "Kids' concert" },
-      { id: -5, date: addDays(today, 25), status: 'approved', kind: 'Time Off', note: 'Conference' },
+      { id: -5, date: addDays(today, 25), status: 'approved', kind: 'Time Off', note: 'Conference', decision: 'Enjoy!' },
+      { id: -6, date: addDays(today, 33), status: 'denied', kind: 'Night Off', note: 'Birthday dinner', decision: 'Short on nights that week — try a swap' },
+      { id: -7, date: addDays(today, -20), status: 'approved', kind: 'Time Off', note: 'Course' },
+      { id: -8, date: addDays(today, -19), status: 'approved', kind: 'Time Off', note: 'Course' },
+      { id: -9, date: addDays(today, -45), status: 'denied', kind: 'Time Off', note: '', decision: 'Roster already out' },
     ];
     const posted = mine.find(x => x.date > addDays(today, 8));
     if (posted) { posted.pending = true; posted.pendingEmp = 'e2'; }
@@ -400,7 +404,7 @@
     // Who's On / Crew: two weeks back → four months ahead (a whole year is ~9 MB; this window is what you scan)
     const gs = addDays(today, -14), ge = addDays(today, 120);
     const groupP = api(`/schedule/range/?start_date=${stamp(gs)}&end_date=${stamp(ge)}&listed=true`).catch(e => { if (e.session) throw e; return null; });
-    const reqP = api(`/request/range/?start_date=${y}0101&end_date=${y + 1}1231&listed=true&emp_id=${emp}`).catch(() => []);
+    const reqP = api(`/request/range/?start_date=${y}0101&end_date=${y + 1}1231&listed=true&emp_id=${emp}`).catch(() => null);   // null = didn't load: keep what we had
 
     const [pages, mineRaw, groupRaw, reqRaw] = await Promise.all([pagesP, mineP, groupP, reqP]);
     const mine = [], seenM = {};
@@ -417,13 +421,13 @@
     }
     const group = [];
     if (groupRaw) { const seenG = {}; for (const a of groupRaw) { const s = norm(a); if (s && !seenG[s.slot]) { seenG[s.slot] = 1; group.push(s); } } }
-    const requests = [];
-    for (const a of reqRaw) {
+    const requests = [], reqOK = Array.isArray(reqRaw);
+    for (const a of reqOK ? reqRaw : []) {
       if (!a || a.request_id == null) continue;
       if (a.emp_id != null && String(a.emp_id) !== emp) continue;
       requests.push({ id: a.request_id, date: String(a.request_date || '').slice(0, 10), status: String(a.status || '').toLowerCase(), kind: a.assign_display_name || 'Request', note: a.message || '', decision: a.decision_note || a.response_message || '' });
     }
-    return { mine, open, group: groupRaw ? group : null, requests, missing };
+    return { mine, open, group: groupRaw ? group : null, requests: reqOK ? requests : null, missing };
   }
   // A month whose pool read failed keeps the open shifts we already had for it (iOS/Android 123): a failed read
   // must never empty a month of the Pool.
@@ -847,6 +851,57 @@
 .mcal .d[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
 .mcal .d:disabled{background:none;color:var(--faint);opacity:.55;cursor:default;text-decoration:line-through}
 .mcal .d.today{box-shadow:inset 0 0 0 1.5px var(--accent)}
+/* My Requests: list + mini calendar */
+.rqwrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+.rqlist{display:flex;flex-direction:column;gap:10px;min-width:0}
+.rqlist .xc{padding:12px 14px}
+.rqlist .xc h3{margin-bottom:4px}
+.rqrow{padding:5px 6px;margin:0 -6px;gap:8px;font-size:13px;border-radius:8px;flex-wrap:nowrap}
+.rqrow .tag{flex:none;width:76px;min-width:0;font-size:9.5px}
+.rqrow.on{background:color-mix(in srgb,var(--accent) 10%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
+.rqpick{flex:1;min-width:0;text-align:left;background:none;border:0;padding:2px 0;font:inherit;color:inherit;cursor:pointer;display:block}
+.rqpick small{display:block;color:var(--muted);font-size:12px;line-height:1.35}
+.rqpick:hover b{color:var(--accent)}
+.chipbtn.sm{padding:4px 9px;font-size:12px}
+.rqseg{display:none}
+.rqcalp{position:sticky;top:0;min-width:0}
+.rqcard{padding:12px 14px}
+.rqcard h3 .ctl2{margin-left:auto;display:flex;align-items:center;gap:10px}
+.rqcard h3 .go{margin-left:0}
+.rqlegend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--muted);margin:0 0 8px}
+.rqlegend span{display:inline-flex;align-items:center;gap:5px}
+.rqlegend i{width:12px;height:12px;border-radius:4px;display:inline-block}
+.rqlegend i.rq-approved{background:var(--accent)}
+.rqlegend i.rq-pending{box-shadow:inset 0 0 0 2px var(--warn)}
+.rqlegend i.rq-denied{background:var(--panel2);box-shadow:inset 0 0 0 1px var(--line);opacity:.7}
+.rqlegend i.rq-shift{height:4px;border-radius:2px;background:var(--muted);opacity:.7}
+.rqinfo{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:6px 8px;border-radius:9px;background:color-mix(in srgb,var(--accent) 8%,transparent);border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));font-size:12.5px}
+.rqinfo .t{flex:1;min-width:0}
+.rqinfo .wx{background:none;border:0;color:var(--faint);cursor:pointer;padding:2px;display:flex}
+.rqinfo .wx svg{width:14px;height:14px}
+.rqcal{position:relative;max-height:calc(100vh - 330px);min-height:300px;overflow:auto;padding:2px 4px 4px 2px;display:flex;flex-direction:column;gap:14px;overscroll-behavior:contain}
+.rqcal .mcal .d{position:relative;display:flex;align-items:center;justify-content:center;font-size:12px;cursor:default;border-radius:7px}
+.rqcal .mcal .d.past{color:var(--faint)}
+.rqcal .mcal button.d{cursor:pointer}
+.rqcal .mcal .d.rq-approved{background:var(--accent);color:var(--accent-ink)}
+.rqcal .mcal .d.rq-pending{background:color-mix(in srgb,var(--avail) 8%,var(--panel2));box-shadow:inset 0 0 0 2px var(--warn);color:var(--ink)}
+.rqcal .mcal .d.rq-denied{background:none;border:1px dashed var(--line);color:var(--faint);text-decoration:line-through}
+.rqcal .mcal .d.today:not(.rq-pending){box-shadow:inset 0 0 0 1.5px var(--accent)}
+.rqcal .mcal .d.rq-approved.today{box-shadow:inset 0 0 0 2px var(--accent-ink)}
+.rqcal .mcal .d.rsel{outline:2px solid var(--ink);outline-offset:1px;z-index:1}
+.rqcal .mcal .d.ping{animation:rqping 1.4s ease-out 2}
+@keyframes rqping{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 70%,transparent)}100%{box-shadow:0 0 0 9px transparent}}
+.rqcal .shs{position:absolute;left:5px;right:5px;bottom:3px;display:flex;gap:2px}
+.rqcal .shs i{flex:1;height:3px;border-radius:2px;background:var(--u);opacity:.75}
+.rqcal .mcal .d.rq-approved .shs i{opacity:.9;box-shadow:0 0 0 1px var(--accent-ink)}
+@media (prefers-reduced-motion:reduce){.rqcal .mcal .d.ping{animation:none}}
+@media (max-width:760px){
+  .rqwrap{grid-template-columns:minmax(0,1fr)}
+  .rqseg{display:inline-flex}
+  .rqwrap[data-v="list"] .rqcalp,.rqwrap[data-v="cal"] .rqlist{display:none}
+  .rqcalp{position:static}
+  .rqcal{max-height:none;min-height:0;overflow:visible}
+}
 /* stats */
 .sttiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
 .sttiles div{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
@@ -1736,6 +1791,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
     chev: '<svg class="chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
     pool: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13.2 2.3 4.6 13.1c-.4.5 0 1.2.6 1.2h5.4l-1.4 7.1c-.1.7.8 1.1 1.2.5l8.6-10.8c.4-.5 0-1.2-.6-1.2H13l1.4-7.1c.1-.7-.8-1.1-1.2-.5Z"/></svg>',
     cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
+    req: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4M9 15.2l2.1 2.1 4-4.2"/></svg>',
     who: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="8" r="3.6"/><path d="M2.5 19.2c0-3.4 2.9-5.8 6.5-5.8s6.5 2.4 6.5 5.8c0 .5-.4.8-.9.8H3.4c-.5 0-.9-.3-.9-.8Z"/><circle cx="17" cy="9" r="2.8" opacity=".55"/><path d="M16.6 13.6c2.9.2 4.9 2.3 4.9 5 0 .4-.3.7-.7.7h-3.6c.1-2.2-.2-4.1-.6-5.7Z" opacity=".55"/></svg>',
     crew: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7.5" r="3.3"/><circle cx="5" cy="9.5" r="2.4" opacity=".6"/><circle cx="19" cy="9.5" r="2.4" opacity=".6"/><path d="M6.2 19.5c0-3.2 2.6-5.5 5.8-5.5s5.8 2.3 5.8 5.5c0 .3-.2.5-.5.5H6.7c-.3 0-.5-.2-.5-.5Z"/><path d="M1 18.5c0-2.2 1.7-3.8 4-3.9-.6 1.1-.9 2.5-.9 4.1v.4H1.5c-.3 0-.5-.2-.5-.6ZM23 18.5c0-2.2-1.7-3.8-4-3.9.6 1.1.9 2.5.9 4.1v.4h2.6c.3 0 .5-.2.5-.6Z" opacity=".6"/></svg>',
     refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
@@ -1786,15 +1842,16 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
     { id: 'today', label: 'Today', short: 'Today', icon: I.home, key: '1' },
     { id: 'pool', label: 'Shift Pool', short: 'Pool', icon: I.pool, key: '2' },
     { id: 'mine', label: 'My Shifts', short: 'My Shifts', icon: I.cal, key: '3' },
-    { id: 'who', label: "Who's On", short: "Who's On", icon: I.who, key: '4' },
-    { id: 'crew', label: 'Crew', short: 'Crew', icon: I.crew, key: '5' },
-    { id: 'stats', label: 'My Stats', short: 'Stats', icon: I.stats, key: '6' },
-    { id: 'cafe', label: 'Cafeteria', short: 'Cafe', icon: I.cafe, key: '7' },
-    { id: 'settings', label: 'Settings', short: 'More', icon: I.gear, key: '8' },
+    { id: 'requests', label: 'My Requests', short: 'Requests', icon: I.req, key: '4' },
+    { id: 'who', label: "Who's On", short: "Who's On", icon: I.who, key: '5' },
+    { id: 'crew', label: 'Crew', short: 'Crew', icon: I.crew, key: '6' },
+    { id: 'stats', label: 'My Stats', short: 'Stats', icon: I.stats, key: '7' },
+    { id: 'cafe', label: 'Cafeteria', short: 'Cafe', icon: I.cafe, key: '8' },
+    { id: 'settings', label: 'Settings', short: 'More', icon: I.gear, key: '9' },
   ];
   if (S.tab === 'crew' && store.get('crewSeg', 'side') === 'stats') { S.tab = 'stats'; store.set('tab', 'stats'); store.set('crewSeg', 'side'); }
   if (!TABS.some(t => t.id === S.tab)) S.tab = 'today';
-  function render() { render0(); if (S.tab === 'who') whoPlace(); if (S.tab === 'mine') minePlace(); if (S.tab === 'crew') crewPlace(); masonryAll(); applyDesign(); }
+  function render() { render0(); if (S.tab === 'who') whoPlace(); if (S.tab === 'mine') minePlace(); if (S.tab === 'requests') reqPlace(); if (S.tab === 'crew') crewPlace(); masonryAll(); applyDesign(); }
   function render0() {
     const forMe = S.open.filter(pickable).length;
     const statusDot = S.status === 'loading' ? 'busy' : S.status === 'error' ? 'err' : '';
@@ -1819,7 +1876,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
       </nav>
       <main class="main">${renderMain()}</main>
       <div class="keys" role="dialog" aria-label="Keyboard shortcuts">
-        <div><span>Today · Pool · My Shifts · Who's On · Crew · My Stats · Cafeteria · Settings</span><span><kbd>1</kbd> – <kbd>8</kbd></span></div>
+        <div><span>Today · Pool · My Shifts · My Requests · Who's On · Crew · My Stats · Cafeteria · Settings</span><span><kbd>1</kbd> – <kbd>9</kbd></span></div>
         <div><span>Previous / next month, week or day</span><span><kbd>←</kbd> <kbd>→</kbd></span></div>
         <div><span>Back to today</span><kbd>T</kbd></div>
         <div><span>Find a colleague (Who's On)</span><kbd>/</kbd></div>
@@ -1846,6 +1903,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
     }
     if (S.tab === 'today') return viewToday();
     if (S.tab === 'mine') return viewMine();
+    if (S.tab === 'requests') return viewRequests();
     if (S.tab === 'who') return viewWho();
     if (S.tab === 'crew') return viewCrew();
     if (S.tab === 'stats') return viewStats();
@@ -1868,7 +1926,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
       <button class="chipbtn ghost" data-act="wreset" style="margin-left:auto">Reset layout</button></div>
       <p class="fine" style="margin:0 0 14px">Drag a card by its header to move it, across columns too. ↑ ↓ ← → do the same from the keyboard.</p>`;
     const card = (w, col, k, n) => {
-      const go = { pool: ['pool', 'Pool'], next: ['mine', 'My Shifts'], onnow: ['who', "Who's On"], month: ['mine', 'My Shifts'], oncall: ['who', "Who's On"] }[w];
+      const go = { pool: ['pool', 'Pool'], next: ['mine', 'My Shifts'], onnow: ['who', "Who's On"], month: ['mine', 'My Shifts'], oncall: ['who', "Who's On"], timeoff: ['requests', 'My Requests'] }[w];
       const other = col === 'main' ? 'right' : 'left';
       const ctl = S.customizing
         ? `<span class="ctl"><button data-wmove="${w}" data-dir="up" title="Move up" ${k === 0 ? 'disabled' : ''}>↑</button><button data-wmove="${w}" data-dir="down" title="Move down" ${k === n - 1 ? 'disabled' : ''}>↓</button><button data-wmove="${w}" data-dir="${other}" title="Move to the ${other} column">${other === 'right' ? '→' : '←'}</button><button data-whide="${w}" title="Hide">${I.x}</button></span>`
@@ -2188,7 +2246,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
       <span><b>Next</b>${next ? `${UNITS[next.unit].short} · ${fmtDay(next.date)} · ${inDays === 0 ? 'today' : inDays === 1 ? 'tomorrow' : `in ${inDays} days`}` : 'nothing booked ahead'}</span>
       <span><b>${today.slice(0, 4)} so far</b>${yrDone} of ${yr.length} shifts · ${fmtH(yrH)} h</span>
       ${posts ? `<span><b>Offered</b>${posts} shift${posts > 1 ? 's' : ''} waiting for pickup</span>` : ''}
-      ${pend || appr ? `<span><b>Time off</b>${[pend ? `${pend} pending` : '', appr ? `${appr} approved` : ''].filter(Boolean).join(' · ')}</span>` : ''}
+      ${pend || appr ? `<span><b>Time off</b><button class="lnk" data-tab="requests" title="Open My Requests">${[pend ? `${pend} pending` : '', appr ? `${appr} approved` : ''].filter(Boolean).join(' · ')}</button></span>` : ''}
     </div>`;
     const tools = `${S.cals.map(c => `<span class="cal ${c.url ? 'live' : ''}" style="--c:${c.color}" ${c.on ? '' : 'data-off'}><button data-cal="${c.id}" title="${c.on ? 'Hide' : 'Show'} ${esc(c.name)} · ${c.events.length} events · ${c.url ? (c.err ? esc(c.err) : `live link, updated ${c.synced || '—'}`) : `file copy from ${c.added || '—'} (doesn’t update)`}" aria-pressed="${c.on}"><i></i>${esc(c.name)}${c.url ? `<em class="${c.err ? 'bad' : ''}" aria-hidden="true">${c.err ? '!' : '↻'}</em>` : ''}</button><button class="rm" data-calrm="${c.id}" title="Remove ${esc(c.name)}">${I.x}</button></span>`).join('')}
       <button class="chipbtn" data-act="addcal" title="Add a calendar — a live link from Google, Apple or Outlook">${I.plus}<span class="lbl2">${S.cals.length ? 'Calendar' : 'Add your calendar'}</span></button>
@@ -3804,16 +3862,100 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
     return out;
   }
   const rangeTxt = g => g.start === g.end ? dLong(g.start) : `${dLong(g.start)} – ${dLong(g.end)}`;
-  function viewTimeOff() {
-    const gs = reqGroups(), up = gs.filter(g => g.end >= today), past = gs.filter(g => g.end < today).reverse().slice(0, 30);
-    const row = (g, canCancel) => `<div class="xr tor"><span class="tag ${g.status}">${reqLabel(g.status)}</span><div class="l"><b>${esc(g.kind)}</b> · ${rangeTxt(g)}${g.ids.length > 1 ? ` · ${g.ids.length} days` : ''}
-        ${g.note ? `<small>“${esc(g.note)}”</small>` : ''}${g.decision ? `<small>Decision: ${esc(g.decision)}</small>` : ''}</div>
-        ${canCancel && (g.status === 'pending' || g.status === 'approved') ? `<button class="chipbtn danger" data-x="tocancel" data-i="${gs.indexOf(g)}">${g.ids.length > 1 ? `Cancel all ${g.ids.length} days` : 'Cancel'}</button>` : ''}</div>`;
-    let body = banners() + `<div class="cobar"><button class="chipbtn ghost" data-x="page" data-v="">${I.back}Settings</button><span class="sp"></span>${S.toNew ? '' : `<button class="chipbtn primary" data-x="tonew">${I.plus}New request</button>`}</div>`;
+  // ── My Requests (sidebar tab, under My Shifts): one place to ask for time off, cancel a request and see what's
+  // pending, approved or denied. Same sends and confirms as before (toNewForm → toReview, toCancel — xAsk first).
+  // Cancel only while pending, like the app (iOS / Android) and the day panel.
+  // Left: the list. Right: a mini calendar (approved = filled, pending = outlined, denied = grey), with your own shifts
+  // as faint unit-colour bars when "My shifts" is on. Clicking a request jumps the calendar to it. Narrow screens get
+  // a List | Calendar switch instead of side by side.
+  const reqBucket = st => st === 'pending' ? 'pending' : st === 'approved' || st === 'granted' ? 'approved' : 'denied';
+  const reqKey = g => String(g.ids[0]);
+  const reqDates = g => g.ids.map((_, i) => addDays(g.start, i));
+  const rqRange = () => { const y = +today.slice(0, 4); return [`${y}-01`, `${y + 1}-12`]; };   // the months the request read covers
+  function viewRequests() {
+    const gs = reqGroups(), up = gs.filter(g => g.end >= today), past = gs.filter(g => g.end < today).reverse();
+    const sel = gs.find(g => reqKey(g) === S.rqSel) || null;
+    const cancelBtn = g => g.status === 'pending' && g.end >= today ? `<button class="chipbtn danger sm" data-x="tocancel" data-i="${gs.indexOf(g)}">${g.ids.length > 1 ? `Cancel all ${g.ids.length}` : 'Cancel'}</button>` : '';
+    const row = g => `<div class="xr tor rqrow ${sel === g ? 'on' : ''}"><span class="tag ${reqBucket(g.status)}">${esc(reqLabel(g.status))}</span>
+        <button class="l rqpick" data-x="rqsel" data-k="${esc(reqKey(g))}" aria-pressed="${sel === g}" title="Show on the calendar"><b>${esc(g.kind)}</b> · ${rangeTxt(g)}${g.ids.length > 1 ? ` · ${g.ids.length} days` : ''}
+        ${g.note ? `<small>“${esc(g.note)}”</small>` : ''}${g.decision ? `<small>Scheduler: ${esc(g.decision)}</small>` : ''}</button>${cancelBtn(g)}</div>`;
+    const sec = (title, list, empty) => `<section class="xc"><h3>${title}<b>${list.length}</b></h3>${list.length ? list.map(row).join('') : `<div class="off">${empty}</div>`}</section>`;
+    const tools = DEMO ? '' : `<button class="chipbtn" data-act="refresh" title="Refresh (R)" ${S.status === 'loading' ? 'disabled' : ''}>${I.refresh}<span class="lbl2">${S.status === 'loading' ? 'Checking…' : 'Refresh'}</span></button>`;
+    const v = S.rqView === 'cal' ? 'cal' : 'list';
+    let body = banners();
+    if (S.reqFailed) body += `<div class="warnline" style="margin:0 0 14px">Your requests didn’t load this time — showing what was read last. Refresh to try again.</div>`;
+    body += `<div class="cobar">${S.toNew ? '' : `<button class="chipbtn primary" data-x="tonew">${I.plus}New request</button>`}
+      <div class="seg sm rqseg" role="group" aria-label="Show">${[['list', 'List'], ['cal', 'Calendar']].map(([k, l]) => `<button data-x="rqview" data-v="${k}" aria-pressed="${v === k}">${l}</button>`).join('')}</div>
+      <span class="sp"></span>${S.updated ? `<span class="fine" style="margin:0">Updated ${esc(S.updated)}</span>` : ''}</div>`;
     if (S.toNew) body += toNewForm();
-    body += `<div class="xgrid"><section class="xc"><h3>Upcoming<b>${up.length}</b></h3>${up.length ? up.map(g => row(g, true)).join('') : '<div class="off">No time off coming up.</div>'}</section>
-      <section class="xc"><h3>Past</h3>${past.length ? past.map(g => row(g, false)).join('') : '<div class="off">Nothing yet this year.</div>'}</section></div>`;
-    return header('Time Off', 'Your day-off and night-off requests', '') + `<div class="view">${body}</div>`;
+    let list;
+    if (!gs.length) list = `<section class="xc"><h3>No requests yet</h3><p class="xp">Ask for a day or a night off with <b>New request</b>. It goes to Lightning Bolt for a scheduler to approve, and shows here as pending until they do. You can cancel it while it’s pending.</p></section>`;
+    else {
+      const by = k => up.filter(g => reqBucket(g.status) === k);
+      list = sec('Pending', by('pending'), 'Nothing waiting for a scheduler.') + sec('Approved', by('approved'), 'No approved time off coming up.') + sec('Denied', by('denied'), 'Nothing turned down.')
+        + `<section class="xc"><h3>Past<b>${past.length}</b>${past.length ? `<button class="go" data-x="reqpast">${S.reqPast ? 'Hide' : 'Show'}</button>` : ''}</h3>
+          ${!past.length ? '<div class="off">Nothing yet this year.</div>' : S.reqPast ? past.slice(0, 40).map(row).join('') : `<div class="off">${plural(past.length, 'request')} from earlier this year.</div>`}</section>`
+        + (by('pending').length ? '<div class="fine">Cancel takes a pending request off the schedulers’ list; it asks you first. Click a request to see it on the calendar.</div>' : '<div class="fine">Click a request to see it on the calendar.</div>');
+    }
+    body += `<div class="rqwrap" data-v="${v}"><div class="rqlist">${list}</div><div class="rqcalp">${reqCalendar(gs, sel)}</div></div>`;
+    return header('My Requests', 'Time off and nights off — ask, cancel, see what’s approved', tools) + `<div class="view">${body}</div>`;
+  }
+  function reqCalendar(gs, sel) {
+    const on = {}, rank = { approved: 3, pending: 2, denied: 1 };          // a day with two requests shows the strongest
+    for (const g of gs) { const k = reqBucket(g.status); for (const d of reqDates(g)) if (!on[d] || rank[k] > rank[on[d].k]) on[d] = { k, g }; }
+    const selD = new Set(sel ? reqDates(sel) : []), ping = S.rqPing ? selD : new Set();
+    const shifts = !!S.rqShifts, by = shifts ? myByDate() : {};
+    const [m0, m1] = rqRange();
+    let cal = '';
+    for (let ym = m0; ym <= m1; ym = addMonths(ym, 1)) {
+      const pad = (dow(ym + '-01') - S.weekStart + 7) % 7;
+      cal += `<div class="mcal rqm" data-ym="${ym}"><h4>${monthTitle(ym)}</h4><div class="g">${Array.from({ length: 7 }, (_, k) => `<span class="h">${DAY[(k + S.weekStart) % 7].slice(0, 2)}</span>`).join('')}${'<span></span>'.repeat(pad)}`;
+      for (let d = 1; d <= daysIn(ym); d++) {
+        const iso = `${ym}-${String(d).padStart(2, '0')}`, r = on[iso], sh = by[iso] || [];
+        const cls = `d${iso === today ? ' today' : ''}${iso < today ? ' past' : ''}${r ? ' rq-' + r.k : ''}${selD.has(iso) ? ' rsel' : ''}${ping.has(iso) ? ' ping' : ''}`;
+        const bars = sh.length ? `<span class="shs">${sh.slice(0, 2).map(x => `<i style="--u:${UNITS[x.unit].color}"></i>`).join('')}</span>` : '';
+        const tip = [r ? `${r.g.kind} · ${reqLabel(r.g.status)}` : '', ...sh.map(x => `${UNITS[x.unit].full} · ${hrsLabel(x)}`)].filter(Boolean).join('\n');
+        cal += r ? `<button class="${cls}" data-x="rqday" data-d="${iso}" data-rqd="${iso}" title="${esc(tip)}">${d}${bars}</button>`
+          : `<span class="${cls}" data-rqd="${iso}" ${tip ? `title="${esc(tip)}"` : ''}>${d}${bars}</span>`;
+      }
+      cal += '</div></div>';
+    }
+    const info = sel ? `<div class="rqinfo"><span class="tag ${reqBucket(sel.status)}">${esc(reqLabel(sel.status))}</span><span class="t"><b>${esc(sel.kind)}</b> · ${rangeTxt(sel)}</span>${sel.status === 'pending' && sel.end >= today ? `<button class="chipbtn danger sm" data-x="tocancel" data-i="${gs.indexOf(sel)}">Cancel</button>` : ''}<button class="wx" data-x="rqsel" data-k="" title="Clear" aria-label="Clear the selection">${I.x}</button></div>` : '';
+    return `<section class="xc rqcard"><h3>Calendar<span class="ctl2"><button class="go" data-x="rqshifts" aria-pressed="${shifts}" title="${shifts ? 'Hide' : 'Show'} the shifts you work">${shifts ? 'Hide' : 'Show'} my shifts</button><button class="chipbtn sm" data-x="rqtoday">This month</button></span></h3>
+      <div class="rqlegend"><span><i class="rq-approved"></i>Approved</span><span><i class="rq-pending"></i>Pending</span><span><i class="rq-denied"></i>Denied</span>${shifts ? '<span><i class="rq-shift"></i>Your shift</span>' : ''}</div>
+      ${info}<div class="rqcal">${cal}</div></section>`;
+  }
+  // after each render: keep the calendar where it was (or open on this month), and jump to a picked request
+  function reqPlace() {
+    const sc = root.querySelector('.rqcal'); if (!sc) return;
+    const inner = () => sc.scrollHeight > sc.clientHeight + 4;          // wide screens: the calendar scrolls by itself
+    if (inner()) { if (S.rqTop != null) sc.scrollTop = S.rqTop; else rqScrollMonth(ymOf(today), false); }
+    else if (S.rqMonthGo && sc.offsetParent && !S.rqJump) rqScrollMonth(ymOf(today), false);   // phone, Calendar: open on this month
+    if (sc.offsetParent) S.rqMonthGo = false;
+    sc.addEventListener('scroll', () => { S.rqTop = sc.scrollTop; }, { passive: true });
+    if (S.rqJump) { const j = S.rqJump; S.rqJump = null; requestAnimationFrame(() => rqScrollDay(j.d, j.smooth)); }
+    if (S.rqPing) setTimeout(() => { S.rqPing = false; root.querySelectorAll('.rqcal .ping').forEach(x => x.classList.remove('ping')); }, 1600);
+  }
+  function rqScrollMonth(ym, smooth) {
+    const sc = root.querySelector('.rqcal'), m = sc && sc.querySelector(`.rqm[data-ym="${ym}"]`); if (!m) return;
+    if (sc.scrollHeight > sc.clientHeight + 4) { sc.scrollTo({ top: m.offsetTop - 4, behavior: smooth ? 'smooth' : 'auto' }); if (!smooth) S.rqTop = sc.scrollTop; }
+    else m.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
+  }
+  function rqScrollDay(iso, smooth) {
+    const sc = root.querySelector('.rqcal'), c = sc && sc.querySelector(`[data-rqd="${iso}"]`); if (!c) return;
+    const behavior = smooth ? 'smooth' : 'auto';
+    if (sc.scrollHeight > sc.clientHeight + 4) sc.scrollTo({ top: Math.max(0, c.offsetTop - sc.clientHeight / 2 + c.offsetHeight / 2), behavior });
+    else c.scrollIntoView({ block: 'center', behavior });
+  }
+  function rqSelect(k, fromCal) {
+    const g = k ? reqGroups().find(x => reqKey(x) === k) : null;
+    S.rqSel = g ? k : null;
+    if (g) {
+      S.rqPing = true;
+      if (g.end < today) S.reqPast = true;                                   // a past one: open Past so its row shows
+      if (!fromCal) { const sw = window.innerWidth <= 760 && S.rqView !== 'cal'; S.rqJump = { d: g.start, smooth: !sw }; if (sw) S.rqView = 'cal'; }   // phone: List → Calendar, straight there
+    }
+    rerender(true);
   }
   function toNewForm() {
     const N = S.toNew, rt = rosterThrough(), by = myByDate(), pc = postCallMap(), req = {};
@@ -4263,7 +4405,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
     ['Getting around', [
       ['Open it', 'Go to working-bolt.github.io and sign in with your Lightning Bolt username and password. Tick “Keep me signed in” on your own computer and it opens straight away next time.'],
       ['Or from Lightning Bolt', `With the Working-Bolt bookmark: sign in to Lightning Bolt as usual, then click it. Click it again any time to bring Working-Bolt back; ${kb('Esc')} (or the LB button) takes you back to Lightning Bolt.`],
-      ['Keyboard', `${kb('1')}–${kb('8')} switch tabs · ${kb('←')} ${kb('→')} previous / next month, week or day · ${kb('T')} back to today · ${kb('/')} find a colleague · ${kb('R')} refresh · ${kb('E')} edit layout · ${kb('?')} shows them all.`],
+      ['Keyboard', `${kb('1')}–${kb('9')} switch tabs · ${kb('←')} ${kb('→')} previous / next month, week or day · ${kb('T')} back to today · ${kb('/')} find a colleague · ${kb('R')} refresh · ${kb('E')} edit layout · ${kb('?')} shows them all.`],
       ['Refreshing', 'It reads Lightning Bolt when you open it and again when you come back to the tab after a while. Press R to refresh by hand, wherever you are.'],
       ['Edit layout', 'Edit layout (sidebar) or E: click a block to pick it, drag it to move, pull an edge to resize, and set its text size or the whole page’s. Saved in this browser. Lock freezes it. Wide screens only.'],
     ]],
@@ -4287,6 +4429,9 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
       ['Busy days', 'Click a day → type what’s on (optional) → Mark busy. The Pool then warns you before you take a shift that day. Kept in this browser only.'],
       ['Day off · Night off', 'On days past the published roster that you don’t work: Ask for the day off or Night off, with a confirm before anything is sent.'],
       ['Your own calendars', 'Add your calendar: paste a live link from Google, Apple or Outlook and its events show on your days. It re-reads itself every 30 minutes.'],
+    ]],
+    ['My Requests', [
+      ['Time off & nights off', 'One place for your requests: New request (Time Off or Night Off, pick the days, add a reason, confirm), then see what’s pending, approved or denied, with the scheduler’s note. Cancel a pending one (it asks first). The calendar beside the list marks approved days filled, pending outlined and denied greyed; click a request to jump to it there. Show my shifts adds the shifts you work as faint unit-colour bars. On a phone, switch between List and Calendar.'],
     ]],
     ['Swaps & give-aways', [
       ['Ask to swap', 'Every month the roster is out for, as mini calendars. Your shifts show their number of possible swaps (⇄ N); coloured squares mark the units you could swap into. Click a day to see who’s working it, then Ask to swap, Ask to pick up or Text. Change picks a different shift of yours.'],
@@ -4318,7 +4463,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
       ['Arrange the cards', 'Drag a card by its title to move it; Reset order puts them back.'],
       ['General', 'Open on (a tab, or where you left off), week starts on Sunday or Monday, and Appearance: system, light or dark.'],
       ['Shift Pool', 'Open the Pool on All or For me, show Recently taken, and when the My posts tab appears.'],
-      ['Time off', 'New request: Time Off or Night Off, pick any mix of dates, add a reason, confirm. Your requests with their status; pending or approved ones can be cancelled.'],
+      ['Time off', 'A shortcut to My Requests: New request, and what’s coming up.'],
       ['Notifications', 'Turn on to get the app’s alerts in this browser, even when Lightning Bolt isn’t open: Open: … (a new open shift), Swap offer · Offered to you · Swap back (aimed at you only) and Picked up: … (someone took a shift you gave away).'],
       ['Calendar sync', 'A private subscribe link for Google or Apple Calendar that keeps updating itself with new shifts, swaps and pickups.'],
       ['Export', 'This year, all time or a custom period: your shifts as a spreadsheet (CSV) or Print / PDF, your stats summary, or a one-off calendar file (.ics).'],
@@ -4429,7 +4574,6 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
   const SET_CARDS = ['general', 'pool', 'order', 'timeoff', 'calsync', 'export', 'notif', 'keep', 'help', 'about'];
   function setOrder() { const o = (S.setOrder || []).filter(k => SET_CARDS.includes(k)); for (const k of SET_CARDS) if (!o.includes(k)) o.push(k); return o; }
   function viewSettings() {
-    if (S.setPage === 'timeoff') return viewTimeOff();
     if (S.setPage === 'guide') return viewGuide();
     if (S.calSubState === 'idle') setTimeout(() => calSubLoad(false));
     const tabsOpt = [['last', 'Where I left off']].concat(TABS.filter(t => t.id !== 'settings').map(t => [t.id, t.label]));
@@ -4442,9 +4586,9 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
       <div class="xr"><div class="l">Open the Pool on</div>${segX('poolDefault', S.poolDefault, [['all', 'All'], ['me', 'For me']])}</div>
       <div class="xr"><div class="l">Recently taken<small>Shifts picked up in the last 2 days, under the lists.</small></div>${tog(S.showTaken, 'showTaken', 'Recently taken')}</div>
       <div class="xr"><div class="l">My posts tab<small>Auto shows it when you’ve posted or given away a shift.</small></div>${segX('postsMode', S.postsMode, [['auto', 'Auto'], ['always', 'Always'], ['awaiting', 'Only when waiting']])}</div></section>`;
-    const timeoff = `<section class="xc"><h3>Time off<button class="go" data-x="page" data-v="timeoff">Open →</button></h3>
+    const timeoff = `<section class="xc"><h3>Time off<button class="go" data-tab="requests">My Requests →</button></h3>
       <p class="xp">${upTO.length ? `${plural(upTO.length, 'request')} coming up: ${upTO.slice(0, 3).map(g => `${esc(g.kind)} ${dateRuns(g.ids.map((_, i) => addDays(g.start, i)))}`).join(' · ')}` : 'No time off coming up.'}</p>
-      <div class="xbtns"><button class="chipbtn primary" data-x="tonew2">${I.plus}New request</button><button class="chipbtn" data-x="page" data-v="timeoff">See all requests</button></div></section>`;
+      <div class="xbtns"><button class="chipbtn primary" data-x="tonew2">${I.plus}New request</button><button class="chipbtn" data-tab="requests">See all requests</button></div></section>`;
     const order = `<section class="xc"><h3>Who’s On order<button class="go" data-x="woreset">Reset</button></h3>${WHO_ORDER.map((u, i) => `<div class="xr wo"><span class="pill" style="--u:${UNITS[u].color}">${uName(u)}</span><div class="l">${UNITS[u].full}</div>
       <span class="ctl"><button data-x="wo" data-k="${u}" data-v="-1" ${i ? '' : 'disabled'} aria-label="Move ${uName(u)} up">↑</button><button data-x="wo" data-k="${u}" data-v="1" ${i < WHO_ORDER.length - 1 ? '' : 'disabled'} aria-label="Move ${uName(u)} down">↓</button></span></div>`).join('')}</section>`;
     const help = `<section class="xc"><h3>Help</h3>
@@ -4470,7 +4614,14 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
       case 'cafed': S.cafeDay = +v ? addDays(S.cafeDay || today, +v) : today; return rerender(true);
       case 'push': return pushToggle(v);
       case 'page2': S.tab = 'settings'; store.set('tab', 'settings'); S.setPage = null; rerender(false); setTimeout(() => { const x = root.querySelector('#x-export'); if (x) x.scrollIntoView({ block: 'start' }); }); return;
-      case 'tonew2': S.setPage = 'timeoff'; S.toNew = { kind: 'Time Off', dates: [], note: '', ym: null }; return rerender(false);
+      case 'tonew2': S.toNew = { kind: 'Time Off', dates: [], note: '', ym: null }; return setTab('requests');
+      case 'reqpast': S.reqPast = !S.reqPast; return rerender(true);
+      case 'rqsel': return rqSelect(d.k || '', false);
+      case 'rqday': { const gs = reqGroups(), hit = gs.filter(g => reqDates(g).includes(d.d)), rank = { approved: 3, pending: 2, denied: 1 };
+        hit.sort((a, b) => rank[reqBucket(b.status)] - rank[reqBucket(a.status)]); return hit[0] ? rqSelect(reqKey(hit[0]), true) : undefined; }
+      case 'rqtoday': return rqScrollMonth(ymOf(today), true);
+      case 'rqshifts': S.rqShifts = !S.rqShifts; store.set('reqShifts', S.rqShifts); return rerender(true);
+      case 'rqview': S.rqView = v; if (v === 'cal') S.rqMonthGo = true; return rerender(false);
       case 'set': {
         const k = d.k;
         if (k === 'weekStart') { S.weekStart = +v; store.set('weekStart', S.weekStart); S.crewLeft = null; }
@@ -4762,7 +4913,8 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
     if (keepScroll) { const v2 = root.querySelector('.view'); if (v2) v2.scrollTop = y; }
     if (f) { const el = root.querySelector(`[data-input="${f}"]`); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} } }
   }
-  function setTab(t) { wmClose(); if (t !== 'mine') closeDay(); S.tab = t; store.set('tab', t); if (t === 'settings') S.setPage = ''; if (t === 'who') S.whoGo = addDays(today, -2); if (t === 'crew') S.crewGo = weekStartOf(today); if (t === 'cafe') S.cafeDay = today; if (t === 'mine') { S.msGo = ymOf(today); S.msTop = null; } rerender(false); }
+  function setTab(t) { wmClose(); if (t !== 'mine') closeDay(); S.tab = t; store.set('tab', t); if (t === 'settings') S.setPage = ''; if (t === 'who') S.whoGo = addDays(today, -2); if (t === 'crew') S.crewGo = weekStartOf(today); if (t === 'cafe') S.cafeDay = today; if (t === 'mine') { S.msGo = ymOf(today); S.msTop = null; } if (t === 'requests') { S.rqTop = null; S.rqMonthGo = true; } rerender(false);
+    if (t === 'requests' && !DEMO && S.loaded && S.status !== 'loading' && Date.now() - (S.loadedAt || 0) > 60 * 1000) refresh(); }
   function shift(dir) {
     if (S.tab === 'mine') { const [a, b] = msRange(), ym = addMonths(S.msMonth, dir); if (ym >= a && ym <= b) msScrollTo(ym, true); return; }
     else if (S.tab === 'who') { const w = root.querySelector('.wweek'), c = w && w.querySelector('.wh'); if (w && c) w.scrollBy({ left: dir * 7 * c.getBoundingClientRect().width, behavior: 'smooth' }); return; }
@@ -4989,7 +5141,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
       } else if (!AUTH) await captureToken();
       if (!AUTH || !S.emp) throw Object.assign(new Error('session'), { session: true });
       const d = await loadLive();
-      S.mine = d.mine; S.open = keepMissingMonths(d.open, d.missing); if (d.group) S.group = d.group; S.requests = d.requests;
+      S.mine = d.mine; S.open = keepMissingMonths(d.open, d.missing); if (d.group) S.group = d.group; if (d.requests) S.requests = d.requests; S.reqFailed = !d.requests;
       // "Updated" only when the next three months were all read (a far month past the published roster may fail)
       const near = [0, 1, 2].map(i => addMonths(ymOf(today), i)), nearOK = !near.some(m => d.missing.includes(m));
       if (!S.me) S.me = (S.group.find(g => g.emp === S.emp) || S.mine[0] || {}).doc || S.relayName || '';

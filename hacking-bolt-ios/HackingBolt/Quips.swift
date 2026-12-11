@@ -144,7 +144,7 @@ struct SettingsView: View {
             List {
                 Section("My shifts") {
                     NavigationLink { SwapView() } label: { Label("Swap or Give Away", systemImage: "arrow.triangle.2.circlepath") }
-                    NavigationLink { TimeOffView() } label: { Label("Time Off Requests", systemImage: "calendar.badge.minus") }
+                    NavigationLink { TimeOffView() } label: { Label("My Requests (time off)", systemImage: "calendar.badge.minus") }
                     NavigationLink { StatsView() } label: { Label("My Stats", systemImage: "chart.bar.fill") }
                 }
                 .listRowInsets(tight)

@@ -6,7 +6,7 @@ import SwiftUI
 /// same build (see CLAUDE.md → "In-app guide"). Bump `Guide.updatedForBuild` when you do.
 /// Crew-facing only — owner/admin features never appear here.
 enum Guide {
-    static let updatedForBuild = 126
+    static let updatedForBuild = 128
 
     struct Item: Identifiable { let id = UUID(); let icon: String; let title: String; let how: String }
     struct Topic: Identifiable { let id = UUID(); let icon: String; let title: String; let items: [Item] }
@@ -23,7 +23,7 @@ enum Guide {
                  how: "Jumps to that open shift in the Pool."),
             Item(icon: "hand.point.up.left", title: "Press and hold your own shift (Who's On)",
                  how: "Find a swap or Give it away, straight from the roster — for that exact shift (on a split day, the part you pressed)."),
-            Item(icon: "arrow.down", title: "Pull down (Pool, Time Off)",
+            Item(icon: "arrow.down", title: "Pull down (Pool, My Requests)",
                  how: "Refreshes from Lightning Bolt. My Shifts refreshes by itself each time you open it."),
             Item(icon: "rotate.right", title: "Turn your phone sideways",
                  how: "My Shifts and Who's On switch to a wider week/month view."),
@@ -82,7 +82,9 @@ enum Guide {
             Item(icon: "person.3", title: "Compare people",
                  how: "Pick a few colleagues to see only their shifts in the Who's On layout — handy for finding days you're all off."),
         ]),
-        Topic(icon: "calendar.badge.minus", title: "More → Time Off Requests", items: [
+        Topic(icon: "calendar.badge.minus", title: "My Requests (time off)", items: [
+            Item(icon: "calendar.badge.minus", title: "Where",
+                 how: "My Shifts → the calendar-minus button at the top (or More → My Requests): add a request, cancel one, see what's pending and approved."),
             Item(icon: "plus", title: "New request",
                  how: "Choose Time Off or Night Off, pick the days (any mix of dates), add a reason → confirm → sent to Lightning Bolt. Days you're already rostered on are pointed out first."),
             Item(icon: "list.bullet", title: "Status",

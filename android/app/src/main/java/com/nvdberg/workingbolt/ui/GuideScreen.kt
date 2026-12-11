@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.sp
  * nothing iOS-only (no push notifications, no TestFlight feedback, no PDF export).
  */
 object Guide {
-    const val updatedForBuild = 22
+    const val updatedForBuild = 24
 
     class Item(val title: String, val how: String)
     class Topic(val icon: String, val title: String, val items: List<Item>)
@@ -108,7 +108,8 @@ object Guide {
             Item("Compare people",
                 "Pick a few colleagues to see only their shifts in the Who's On layout — handy for finding days you're all off."),
         )),
-        Topic("🌙", "More → Time Off Requests", listOf(
+        Topic("🌙", "My Requests (time off)", listOf(
+            Item("Where", "My Shifts → the calendar button at the top (or More → My Requests): add a request, cancel one, see what's pending and approved."),
             Item("New request",
                 "Choose Time Off or Night Off, pick the days (any mix of dates), add a reason → confirm → sent to Lightning Bolt. Days you're already rostered on are pointed out first."),
             Item("Status",

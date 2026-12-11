@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Share
@@ -103,6 +104,7 @@ fun CalendarScreen(vm: AppViewModel, tabTick: Int) {
     var whoISO by remember { mutableStateOf<String?>(null) }           // double-tapped day → floating Who's On panel
     var panelOffset by remember { mutableStateOf(lastPanelOffset) }
     val context = LocalContext.current
+    var requestsSheet by remember { mutableStateOf(false) }         // My Requests (time off) — same screen as More → My Requests
     var swapSheet by remember { mutableStateOf(false) }             // the shared Swap/Give-away screen
     var swapStartsInGiveAway by remember { mutableStateOf(false) }
     val landscape = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
@@ -169,6 +171,9 @@ fun CalendarScreen(vm: AppViewModel, tabTick: Int) {
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Export to Calendar (.ics) → the share sheet ("Add to Calendar").
+                IconButton(onClick = { requestsSheet = true }) {       // My Requests: add, cancel, see pending / approved
+                    Icon(Icons.Filled.EventBusy, contentDescription = "My Requests", tint = c.muted)
+                }
                 IconButton(onClick = { ShiftExport.shareCalendar(context, log) }, enabled = log.isNotEmpty()) {
                     Icon(Icons.Filled.Share, contentDescription = "Export to Calendar", tint = c.muted)
                 }
@@ -250,6 +255,19 @@ fun CalendarScreen(vm: AppViewModel, tabTick: Int) {
         )
     }
 
+    if (requestsSheet) {
+        Dialog(onDismissRequest = { requestsSheet = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.fillMaxSize(), color = c.bg) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("My Requests", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.ink, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { requestsSheet = false }) { Text("Close") }
+                    }
+                    TimeOffScreen(vm, Prefs.get(context))
+                }
+            }
+        }
+    }
     if (swapSheet) {
         Dialog(onDismissRequest = { swapSheet = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(Modifier.fillMaxSize(), color = c.bg) {

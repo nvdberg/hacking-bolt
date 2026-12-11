@@ -291,7 +291,7 @@ private fun MoreRoot(vm: AppViewModel, prefs: Prefs, open: (MorePage) -> Unit, s
             )
             MoreGroup("My shifts") {
                 GroupRow("Swap or Give Away", pad) { open(MorePage.Swap) }
-                GroupRow("Time Off Requests", pad) { open(MorePage.TimeOff) }
+                GroupRow("My Requests (time off)", pad) { open(MorePage.TimeOff) }
                 GroupRow("My Stats", pad) { open(MorePage.Stats) }
             }
             MoreGroup("Calendar") {

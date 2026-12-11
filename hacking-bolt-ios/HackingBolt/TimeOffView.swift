@@ -92,7 +92,7 @@ struct TimeOffView: View {     // pushed from More (under Swap or Give Away)
             }
             .listRowBackground(Color.clear)
         }
-        .navigationTitle("Time Off")
+        .navigationTitle("My Requests")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if busy || model.requestsLoading { ToolbarItem(placement: .primaryAction) { ProgressView() } }
