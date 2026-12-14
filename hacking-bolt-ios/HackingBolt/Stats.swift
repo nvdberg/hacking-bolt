@@ -103,7 +103,7 @@ struct StatsView: View {
     @AppStorage("hb_stats_order") private var orderRaw = ""
     @AppStorage("hb_show_admin") private var showAdmin = true    // owner: hide the group-comparison card during demos
     @AppStorage("hb_show_earnings") private var showEarnings = true   // owner: earnings card, hideable on its own
-    @AppStorage("hb_hourly_rate") private var hourlyRate: Double = 280.63   // owner: edited in More → Admin
+    @AppStorage("hb_hourly_rate") private var hourlyRate: Double = 0   // owner: edited in More → Admin
     @State private var earnMonth = ""                      // earnings card: selected month (yyyy-MM; "" → current)
     @State private var rStart = ""       // custom range (ISO)
     @State private var rEnd = ""

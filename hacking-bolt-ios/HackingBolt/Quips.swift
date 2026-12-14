@@ -429,7 +429,7 @@ struct AdminView: View {
         Updates show as a banner in the app.
         """
     }
-    @AppStorage("hb_hourly_rate") private var hourlyRate: Double = 280.63
+    @AppStorage("hb_hourly_rate") private var hourlyRate: Double = 0
     @AppStorage("hb_show_earnings") private var showEarnings = true
     @State private var rateText = ""        // typed text; saved on every valid keystroke (decimal pad has no Return)
     @State private var captures: [String] = []
