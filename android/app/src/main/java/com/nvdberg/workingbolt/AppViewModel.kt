@@ -392,6 +392,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (autoSignInIfDue()) return              // Keep me signed in (opt-in)
                     if (!hasData) showLogin = true             // nothing cached → must sign in
                 }
+                if (i % 6 == 3 && source.handOverFromS2()) Log.i(WB_LOG, "s2 → handed over to the app")   // signed in on s2, stuck on its pages
                 i++
                 // Poll fast while auto-restoring a session; once the login screen is up (waiting on the user),
                 // back off so we're not evaluating JS in the web view twice a second forever (battery).

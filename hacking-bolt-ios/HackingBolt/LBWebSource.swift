@@ -64,6 +64,12 @@ final class LBWebSource: NSObject, ObservableObject {
         let username = username.trimmingCharacters(in: .whitespacesAndNewlines)
         await waitForPage()                                  // a page still loading would kill the request
         if webView.url?.host != Self.loginURL.host { await load(Self.loginURL) }
+        // Dec 2026: signed out, LB sends you to its s2 sign-in form, and that form is now the only way in — fill it
+        // the way a person does (the saved login goes only into LB's own form on s2, never anywhere else).
+        for _ in 0..<16 where webView.url?.host?.lowercased().hasPrefix("s2.") != true {   // the dashboard's hop to s2 (up to ~8 s)
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        if webView.url?.host?.lowercased().hasPrefix("s2.") == true { return await signInOnS2(username: username, password: password) }
         // Signed out, LB's dashboard now hops to its s2 sign-in host (Dec 2026). Send the login from a plain lblite
         // page that has no app script to redirect it, and never from anywhere but lblite.
         if webView.url?.host != Self.loginURL.host || Self.onSignInPage(webView.url) { await load(Self.quietURL) }
@@ -96,6 +102,43 @@ final class LBWebSource: NSObject, ObservableObject {
         case 0:   return .noAnswer
         default:  return .failed(r.status)
         }
+    }
+
+    /// Keep me signed in on LB's s2 sign-in form: fill and submit it in the app's own script world, then see where
+    /// LB sends us. Off the form (to lblite, or s2's own pages → hand over) = signed in. Still on the form with
+    /// LB's message = refused (never resent without a tap).
+    var autoSubmitting = false
+    private func signInOnS2(username: String, password: String) async -> SignInResult {
+        await waitForPage()
+        let fill = """
+        const u = document.querySelector('input[name=txtUserName]'), p = document.querySelector('input[name=txtUserPass]');
+        const f = document.getElementById('Login') || (p && p.form);
+        if (!u || !p || !f) return 'noform';
+        u.value = user; p.value = pass;
+        const b = f.querySelector('input[type=submit]');
+        if (b) b.click(); else f.submit();
+        return 'sent';
+        """
+        autoSubmitting = true; defer { autoSubmitting = false }
+        let r = (try? await webView.callAsyncJavaScript(fill, arguments: ["user": username, "pass": password],
+                                                        in: nil, contentWorld: .defaultClient)) as? String
+        hbLog.log("autoSignIn (s2): \(r ?? "nil", privacy: .public)")
+        guard r == "sent" else { return .noAnswer }
+        for _ in 0..<40 {                                       // up to ~20 s for LB to answer and move on
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if webView.isLoading { continue }
+            let host = webView.url?.host?.lowercased() ?? ""
+            if host == Self.loginURL.host { hbLog.log("autoSignIn (s2): on lblite"); return .ok }
+            guard host.hasPrefix("s2.") else { continue }
+            let onForm = ((try? await eval("!!document.querySelector('input[name=txtUserPass]')")) as? Bool) ?? true
+            if !onForm { _ = await handOverFromS2(); hbLog.log("autoSignIn (s2): signed in on s2"); return .ok }
+            let msg = ((try? await eval("""
+              (function(){ var t = Array.from(document.querySelectorAll('.error, .validation-summary-errors, [id*=rror], [class*=rror], span[style*=red], font[color=red]'))
+                .map(function(e){ return (e.innerText || '').trim(); }).filter(Boolean).join(' '); return t.slice(0, 160); })()
+              """)) as? String) ?? ""
+            if !msg.isEmpty { hbLog.log("autoSignIn (s2): refused"); return .rejected(msg) }
+        }
+        hbLog.log("autoSignIn (s2): no answer"); return .noAnswer
     }
 
     /// Wait (up to 10 s) for a page that's still loading to settle.
@@ -139,6 +182,19 @@ final class LBWebSource: NSObject, ObservableObject {
         }
         webView.evaluateJavaScript("try{window.__lbAuth='';}catch(e){}", completionHandler: nil)
     }
+
+    /// Signed in on LB's s2 host but left on its own schedule pages (not handed over to lblite, where the app reads):
+    /// ask s2 to hand over to the app. Returns true if it did (Dec 2026: after a hand sign-in on s2 the web view could
+    /// stay on s2's day list). Never on the s2 sign-in form itself.
+    func handOverFromS2() async -> Bool {
+        guard let u = webView.url, u.host?.lowercased().hasPrefix("s2.") == true, !webView.isLoading else { return false }
+        let onForm = ((try? await eval("!!document.querySelector('input[name=txtUserPass]')")) as? Bool) ?? true
+        hbLog.log("s2 page \(u.path, privacy: .public) form=\(onForm, privacy: .public)")
+        guard !onForm else { return false }
+        await load(Self.s2HandOverURL)
+        return true
+    }
+    static let s2HandOverURL = URL(string: "https://s2.lightning-bolt.com/?source=access&dest=app")!
 
     /// True once the dashboard/app shows a logged-in state (not the sign-in screen).
     func isLoggedIn() async -> Bool {
@@ -801,6 +857,7 @@ private final class TypedLoginRelay: NSObject, WKScriptMessageHandler {
               let d = message.body as? [String: Any], let u = d["u"] as? String, let p = d["p"] as? String,
               !u.isEmpty, !p.isEmpty else { return }
         let user = u.trimmingCharacters(in: .whitespacesAndNewlines)
+        if source?.autoSubmitting == true { return }            // the app's own Keep-me-signed-in fill, not a hand sign-in
         hbLog.log("login seen (\(message.name, privacy: .public)) on \(host, privacy: .public)")   // never the values
         Task { @MainActor [weak source] in source?.onTypedLogin?(user, p) }
     }

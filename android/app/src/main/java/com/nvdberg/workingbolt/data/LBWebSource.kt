@@ -57,6 +57,8 @@ class LBWebSource(context: Context) {
         const val S2_HOST = "s2.lightning-bolt.com"
         /** A plain lblite address with no app script (LB answers 404): where the saved login is sent from. */
         const val QUIET_URL = "https://lblite.lightning-bolt.com/robots.txt"
+        /** Signed in on s2 but left on its own pages: this asks s2 to hand over to the app (lblite). */
+        const val S2_HANDOVER_URL = "https://s2.lightning-bolt.com/?source=access&dest=app"
 
         /** LB's sign-in page: the old /login path, or (since Dec 2026) the s2.lightning-bolt.com sign-in host. */
         fun onSignInPage(url: String?): Boolean {
@@ -192,6 +194,7 @@ class LBWebSource(context: Context) {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(this, "WBLogin", setOf("https://$LBLITE_HOST", "https://$S2_HOST")) { _, message, origin, isMainFrame, _ ->
                 if (!isMainFrame || origin.host !in setOf(LBLITE_HOST, S2_HOST)) return@addWebMessageListener
+                if (autoSubmitting) return@addWebMessageListener   // the app's own Keep-me-signed-in fill, not a hand sign-in
                 val o = runCatching { json.parseToJsonElement(message.data ?: "").jsonObject }.getOrNull()
                     ?: return@addWebMessageListener
                 val u = o["u"]?.jsonPrimitive?.content.orEmpty().trim(); val p = o["p"]?.jsonPrimitive?.content.orEmpty()
@@ -260,13 +263,22 @@ class LBWebSource(context: Context) {
      * answers plainly — 200 signed in, 401 the saved password was refused. The password is an escaped JS string
      * literal that goes only to lblite, and is never logged. It goes out through the unwrapped fetch, so the
      * page-world sign-in watcher (TOKEN_CAPTURE_JS) doesn't mistake it for a hand sign-in.
+     * Dec 2026: that route no longer answers — when the signed-out dashboard hops to LB's s2 host (it now does),
+     * the saved login fills LB's s2 sign-in form instead ([signInOnS2]); the lblite API path stays as the fallback.
      */
     suspend fun autoSignIn(username: String, password: String): SignInResult {
         val user = username.trim()
         waitForPage()                                        // a page still loading would kill the request
         val host = withContext(Dispatchers.Main) { webView.url?.let { android.net.Uri.parse(it).host } }
         if (host != LBLITE_HOST) loadAndWait(LOGIN_URL)
-        // Signed out, LB's dashboard now hops to its s2 sign-in host (Dec 2026). Send the login from a plain lblite
+        // Dec 2026: signed out, LB sends you to its s2 sign-in form, and that form is now the only way in — fill it
+        // the way a person does (the saved login goes only into LB's own form on s2, never anywhere else).
+        for (k in 0 until 16) {                              // the dashboard's hop to s2 (up to ~8 s)
+            if (onS2()) break
+            delay(500)
+        }
+        if (onS2()) return signInOnS2(user, password)
+        // Fallback (the page never hopped to s2). Signed out, LB's dashboard now hops to its s2 sign-in host (Dec 2026). Send the login from a plain lblite
         // page that has no app script to redirect it, and never from anywhere but lblite.
         val now = withContext(Dispatchers.Main) { webView.url }
         if (now?.let { android.net.Uri.parse(it).host } != LBLITE_HOST || onSignInPage(now)) loadAndWait(QUIET_URL)
@@ -303,6 +315,85 @@ class LBWebSource(context: Context) {
             0 -> SignInResult.NoAnswer
             else -> SignInResult.Failed(status)
         }
+    }
+
+    /** True while the web view shows a page on LB's s2 host. */
+    private suspend fun onS2(): Boolean = withContext(Dispatchers.Main) {
+        (webView.url?.let { android.net.Uri.parse(it).host } ?: "").lowercase(Locale.ROOT).startsWith("s2.")
+    }
+
+    /** True while the web view's page is still loading (the iOS `isLoading`). */
+    private suspend fun isLoading(): Boolean = withContext(Dispatchers.Main) { webView.progress < 100 }
+
+    /**
+     * Set while the app itself fills and submits LB's s2 form, so the typed-login relay ([TYPED_LOGIN_JS] →
+     * `WBLogin`) doesn't take the app's own Keep-me-signed-in submit for a hand sign-in.
+     */
+    @Volatile var autoSubmitting = false; private set
+
+    /**
+     * Keep me signed in on LB's s2 sign-in form: fill and submit it, then see where LB sends us. Off the form
+     * (to lblite, or s2's own pages → hand over) = signed in. Still on the form with LB's message = refused (never
+     * resent without a tap). The login goes in as escaped JS string literals, only into LB's own form on s2, and
+     * is never logged.
+     */
+    private suspend fun signInOnS2(username: String, password: String): SignInResult {
+        waitForPage()
+        val fill = """
+            (function(){ try {
+              var user = ${jsString(username)}, pass = ${jsString(password)};
+              var u = document.querySelector('input[name=txtUserName]'), p = document.querySelector('input[name=txtUserPass]');
+              var f = document.getElementById('Login') || (p && p.form);
+              if (!u || !p || !f) return 'noform';
+              u.value = user; p.value = pass;
+              var b = f.querySelector('input[type=submit]');
+              if (b) b.click(); else f.submit();
+              return 'sent';
+            } catch(e) { return 'error'; } })()
+        """.trimIndent()
+        autoSubmitting = true
+        try {
+            val r = evalString(fill)
+            Log.i(WB_LOG, "autoSignIn (s2): ${r ?: "nil"}")
+            if (r != "sent") { lastSignInStatus = 0; return SignInResult.NoAnswer }
+            repeat(40) {                                     // up to ~20 s for LB to answer and move on
+                delay(500)
+                if (isLoading()) return@repeat
+                val host = withContext(Dispatchers.Main) { webView.url?.let { android.net.Uri.parse(it).host } }?.lowercase(Locale.ROOT) ?: ""
+                if (host == LBLITE_HOST) { Log.i(WB_LOG, "autoSignIn (s2): on lblite"); lastSignInStatus = 200; return SignInResult.Ok }
+                if (!host.startsWith("s2.")) return@repeat
+                val onForm = evalRaw("!!document.querySelector('input[name=txtUserPass]')")?.let { it == "true" } ?: true
+                if (!onForm) {
+                    handOverFromS2(); Log.i(WB_LOG, "autoSignIn (s2): signed in on s2")
+                    lastSignInStatus = 200; return SignInResult.Ok
+                }
+                val msg = evalString("""
+                    (function(){ var t = Array.from(document.querySelectorAll('.error, .validation-summary-errors, [id*=rror], [class*=rror], span[style*=red], font[color=red]'))
+                      .map(function(e){ return (e.innerText || '').trim(); }).filter(Boolean).join(' '); return t.slice(0, 160); })()
+                """.trimIndent()).orEmpty()
+                if (msg.isNotEmpty()) { Log.i(WB_LOG, "autoSignIn (s2): refused"); lastSignInStatus = 401; return SignInResult.Rejected(msg) }
+            }
+            Log.i(WB_LOG, "autoSignIn (s2): no answer"); lastSignInStatus = 0
+            return SignInResult.NoAnswer
+        } finally {
+            autoSubmitting = false
+        }
+    }
+
+    /**
+     * Signed in on LB's s2 host but left on its own schedule pages (not handed over to lblite, where the app reads):
+     * ask s2 to hand over to the app. Returns true if it did (Dec 2026: after a hand sign-in on s2 the web view could
+     * stay on s2's day list). Never on the s2 sign-in form itself.
+     */
+    suspend fun handOverFromS2(): Boolean {
+        val url = withContext(Dispatchers.Main) { webView.url } ?: return false
+        val u = android.net.Uri.parse(url)
+        if (!(u.host ?: "").lowercase(Locale.ROOT).startsWith("s2.") || isLoading()) return false
+        val onForm = evalRaw("!!document.querySelector('input[name=txtUserPass]')")?.let { it == "true" } ?: true
+        Log.i(WB_LOG, "s2 page ${u.path} form=$onForm")
+        if (onForm) return false
+        loadAndWait(S2_HANDOVER_URL)
+        return true
     }
 
     /** Has the SPA's Bearer been captured on this page? (No token = LB signed us out.) */

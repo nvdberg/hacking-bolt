@@ -222,6 +222,8 @@ final class AppModel: ObservableObject {
         #if DEBUG
         // Test hook: launch with `-testSignOut` to sign out the normal way (shows LB's sign-in page). Inert in Release.
         if CommandLine.arguments.contains("-testSignOut") { started = false; signOut(); return }
+        // Test hook: `-testDropSession` = LB ended the session (cookies gone, saved login kept) → Keep me signed in runs.
+        if CommandLine.arguments.contains("-testDropSession") { source.signOut(); try? await Task.sleep(nanoseconds: 1_500_000_000) }
         // Screenshot/preview hook: launch with `-demoShot` (+ optional DEMO_TAB env) to drop straight
         // into sample-data mode on a chosen tab. Inert in Release; the arg is never passed in production.
         if CommandLine.arguments.contains("-demoShot") {
@@ -303,6 +305,7 @@ final class AppModel: ObservableObject {
                 if await autoSignInIfDue() { return }     // Keep me signed in (opt-in)
                 if !hasData { showLogin = true }          // nothing cached and no auto-login → must sign in manually
             }
+            if i % 6 == 3, await source.handOverFromS2() { hbLog.log("s2 → handed over to the app") }   // signed in on s2, stuck on its pages
             i += 1
             // Poll fast (0.5s) while auto-restoring a session; once the login screen is up (waiting on the user),
             // back off to 2.5s so we're not evaluating JS in the web view twice a second forever (battery).
