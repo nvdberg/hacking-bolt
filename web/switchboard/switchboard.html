@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>On call now · Working-Bolt</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e6eaf0;--card:#f7f9fb;--strong:#0b1220;--oc:#26334a;--cbink:#1554c0;--cb:#1a63e0;--warnbg:#f7efdb;--warnline:#d8c393;--ink:#111a2b;--text:#2f3c50;--mute:#56667c;--dim:#8794a8;--line:#d3dae4;--ice:#1B6FAE;--amber:#7d5f1c;--red:#8f3446}
+*{box-sizing:border-box;margin:0;padding:0;min-width:0}
+[hidden]{display:none!important}
+html,body{background:var(--bg);color:var(--ink);font-family:'Barlow',sans-serif;-webkit-font-smoothing:antialiased}
+body{height:100vh;min-height:720px;padding:12px 18px 8px;display:flex;flex-direction:column;gap:9px;overflow-x:clip}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px 22px;flex-wrap:wrap;padding-bottom:9px;border-bottom:1px solid var(--line)}
+.brand{font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--mute);display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.brand b{color:var(--ink);font-weight:600}
+.brand .mark{width:16px;height:16px;color:var(--ice)}
+.brand .mock{color:var(--amber);background:var(--warnbg);border:1px solid var(--warnline);border-radius:3px;padding:0 7px;font-size:11px}
+h1{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:clamp(26px,2.3vw,34px);line-height:1.05;margin-top:2px}
+.right{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap}
+.clk{font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:clamp(32px,2.9vw,44px);line-height:1;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.clk-d{font-family:'IBM Plex Mono',monospace;font-size:14px;color:var(--mute);margin-top:2px}
+.pill{font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:14px;letter-spacing:1.5px;padding:3px 10px;border-radius:4px}
+.pill.day{background:var(--warnbg);color:var(--amber);border:1px solid var(--warnline)}
+.pill.night{background:#d9e1ec;color:#2a4566;border:1px solid #b8c6d8}
+.nxt{font-size:15px;color:var(--mute);line-height:1.3}.nxt b{color:var(--ink);font-weight:600}
+.fake{font-family:'IBM Plex Mono',monospace;font-size:11px;border:1px dashed #c4a65a;color:var(--amber);padding:1px 7px;border-radius:3px;letter-spacing:1px;text-transform:uppercase}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:0 15px;border-radius:5px;border:1px solid var(--ink);background:var(--card);color:var(--ink);font:600 15px 'Barlow',sans-serif;text-decoration:none;cursor:pointer;transition:background .15s,color .15s}
+.btn:hover{background:var(--ink);color:var(--card)}
+.btn svg{width:17px;height:17px}
+.search{display:grid;grid-template-columns:minmax(260px,.9fr) minmax(0,2fr);gap:9px;align-items:stretch}
+.qwrap{position:relative}
+.qwrap svg{position:absolute;left:15px;top:50%;transform:translateY(-50%);width:20px;height:20px;color:var(--dim)}
+#q{width:100%;height:100%;min-height:56px;font-family:'Barlow',sans-serif;font-weight:600;font-size:21px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:0 84px 0 46px;outline:none;transition:border-color .15s,box-shadow .15s}
+#q:focus{border-color:#8fa5c2;box-shadow:0 0 0 3px rgba(27,111,174,.1)}
+#q::placeholder{color:#8e9bb0;font-weight:500}
+.qhint{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:3px;padding:0 6px;pointer-events:none}
+.ans{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;min-height:56px}
+.hit{--c:#64748b;display:grid;grid-template-columns:5px auto minmax(0,1fr) auto;gap:0 14px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:6px;overflow:hidden;padding:6px 14px 6px 0}
+.hit i{align-self:stretch;background:var(--c);margin:-6px 0}
+.hit .w{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:28px;line-height:1}
+.hit .w small{display:block;font-family:'IBM Plex Mono',monospace;font-weight:500;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--mute);margin-top:2px}
+.hit .r{font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:12px;letter-spacing:1.3px;text-transform:uppercase;color:var(--k,var(--ink));line-height:1.25}
+.hit .r span{display:block;font-family:'Barlow',sans-serif;font-weight:600;font-size:19px;letter-spacing:0;text-transform:none;color:var(--ink);line-height:1.15}
+.hit .p{font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:22px;white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+.hit.none .r{color:var(--amber)}
+.msg{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:15px;color:var(--mute);padding:0 4px}
+.board{flex:1;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px}
+.col{display:flex;flex-direction:column;gap:8px;min-height:0}
+.hh{display:flex;flex-direction:column;gap:3px}
+.hh h2{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:27px;line-height:1}
+.hh h2 span{font-family:'IBM Plex Mono',monospace;font-weight:500;font-size:13px;color:var(--mute);margin-left:10px}
+.cb{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;font-family:'IBM Plex Mono',monospace;font-size:14px;color:var(--mute)}
+.cb .l{font-size:12px;letter-spacing:1.6px;color:var(--cb);font-weight:600;display:flex;align-items:center;gap:6px}
+.cb .l::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--cb)}
+.cb b{color:var(--cbink);font-weight:600;font-size:16px;margin-right:3px}
+.cb .off{color:var(--dim)}.cb .off b{color:var(--dim);font-size:14px}
+.stack{flex:1;min-height:0;display:grid;grid-template-rows:repeat(var(--n,4),minmax(0,1fr));gap:7px}
+.role{--c:#64748b;--k:#334155;flex:1 1 0;min-height:0;display:grid;grid-template-columns:minmax(190px,36%) minmax(0,1fr);gap:0 14px;background:var(--card);border:1px solid var(--line);border-left:6px solid var(--c);border-radius:6px;padding:8px 12px;overflow:hidden;transition:box-shadow .2s,border-color .2s,opacity .2s}
+.role .id{display:flex;flex-direction:column;min-height:0}
+.role .rn{font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:13px;letter-spacing:1.3px;text-transform:uppercase;color:var(--k)}
+.role .dn{font-weight:600;font-size:clamp(19px,min(1.5vw,2.6vh),26px);line-height:1.12}
+.role .un{font-size:14px;color:var(--mute);line-height:1.3}.role .un b{color:var(--ink);font-weight:600}
+.role .pg{display:flex;align-items:baseline;gap:8px;margin-top:auto;padding-top:4px}
+.role .pg small{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:2px;color:var(--mute);text-transform:uppercase}
+.role .pg b{font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:clamp(19px,min(1.5vw,2.6vh),25px);line-height:1.1;white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+.role .rt{display:flex;flex-direction:column;min-height:0}
+.wards{display:flex;flex-wrap:wrap;align-content:flex-start;gap:4px;flex:1;min-height:0}
+.wards span{font-family:'Barlow Condensed',sans-serif;font-weight:600;font-size:clamp(17px,min(1.35vw,2.3vh),25px);line-height:1;letter-spacing:.2px;color:var(--text);background:color-mix(in srgb,var(--c) 14%,var(--card));border:1px solid color-mix(in srgb,var(--c) 42%,var(--card));border-radius:3px;padding:4px 8px 3px;transition:background .2s,color .2s}
+.wards span.home{background:color-mix(in srgb,var(--c) 26%,var(--card));color:var(--ink);font-weight:700}
+.wards span.lit{background:var(--k);border-color:var(--k);color:#fff}
+.wards span.all{font-family:'Barlow',sans-serif;font-weight:600;font-size:14px;line-height:1.3;color:var(--mute);background:none;border:0;padding:1px 0;width:100%}
+.oc{display:flex;align-items:baseline;gap:2px 8px;flex-wrap:wrap;margin-top:4px;padding-top:3px;border-top:1px dashed var(--line);font-size:14px;color:var(--oc)}
+.oc .k{font-family:'IBM Plex Mono',monospace;font-size:11px;font-weight:600;letter-spacing:1.3px;text-transform:uppercase;color:var(--oc)}
+.oc b{font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:17px;color:var(--strong)}
+.oc.card{display:block}
+.oc b.inm{font-family:'Barlow',sans-serif;font-size:16px}
+.oc .nt{font-size:13.5px;font-style:italic;color:#7d5f1c}
+.cardio{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:0 12px;align-items:baseline}
+.cardio .l{font-size:13.5px;color:var(--oc)}
+.cardio .n{font-weight:600;color:var(--strong);font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cardio b{font-size:15px}
+.role.off{opacity:.55}
+.role.match{border-color:var(--k);border-left-color:var(--c);box-shadow:0 0 0 2px color-mix(in srgb,var(--c) 50%,transparent)}
+.board.searching .role:not(.match){opacity:.4}
+.daynav{display:flex;align-items:center;gap:8px;justify-content:center;flex-wrap:wrap}
+.daynav button,.daynav input{font:600 14px 'Barlow',sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:4px;padding:0 12px;height:34px;line-height:1;cursor:pointer}
+.daynav input{font-family:'IBM Plex Mono',monospace;font-weight:500;padding:0 8px}
+.daynav button:hover{border-color:var(--ice)}
+.daynav .now[aria-pressed="true"]{background:var(--ink);color:var(--card)}.daynav .now[aria-pressed="false"]{border-color:#c99a2e;color:var(--amber)}
+/* another day: each card shows both halves, before and after 17:00 */
+.role.two{display:flex;flex-direction:column;gap:3px;padding:6px 12px}
+.two .tp{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap}.two .tp .pgr{margin-left:auto;font-size:13.5px;color:var(--mute);white-space:nowrap}.two .tp .pgr b{font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:15px;color:var(--ink)}
+.half{flex:1 1 auto;display:grid;grid-template-columns:92px minmax(130px,27%) minmax(0,1fr);gap:0 10px;align-items:start;border-top:1px dashed var(--line);padding-top:4px}
+.half .h{font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:600;color:var(--oc);line-height:1.25}.half .h small{display:block;font-size:11.5px;font-weight:500;color:var(--mute)}
+.half .who{font-weight:600;font-size:17px;line-height:1.15}.half .who span{display:block}.half .who i{font-style:normal;font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:500;color:var(--mute);margin-right:6px}.half .who.none{color:var(--amber);font-weight:500}.half .who.offd{color:var(--mute);font-weight:500}
+.half .wards{gap:3px}.half .wards span{font-size:15px;padding:2px 5px}
+.half .cx{grid-column:2/-1;font-size:13.5px;line-height:1.3;color:var(--oc)}.half .cx b{font-weight:600;color:var(--strong)}
+/* another day never cuts a name off: on a small screen the page scrolls instead */
+body.viewday{height:auto;min-height:100vh;overflow:auto}.viewday .board{flex:1 0 auto}.viewday .stack{flex:none;grid-template-rows:none;grid-auto-rows:auto}.viewday .role.two{overflow:visible}
+.viewday .ans{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}.viewday .ans .msg{grid-column:1/-1}.viewday .hit .w{font-size:24px}.viewday .hit .r span{font-size:17px}.viewday .hit .p{font-size:18px}
+html.dark .pill.view{background:rgba(255,214,10,.12);color:#ffd60a;border-color:rgba(255,214,10,.4)}
+.viewing{display:none;border:1px solid #e0c27a;border-left:4px solid #c99a2e;background:color-mix(in srgb,#c99a2e 12%,var(--card));color:var(--strong);border-radius:5px;padding:7px 12px;font-size:16px;align-items:center;gap:12px}
+.viewing.on{display:flex}.viewing button{font:600 14px 'Barlow',sans-serif;border:1px solid #c99a2e;background:var(--card);color:var(--amber);border-radius:4px;padding:4px 12px;cursor:pointer}
+html.dark .viewing{color:var(--ink)}
+.pill.view{background:#f4ecd6;color:#7d5f1c;border:1px dashed #c99a2e}
+.foot{font-size:13px;color:var(--mute);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.foot a{color:var(--ice)}
+.upd{display:inline-flex;align-items:center;gap:7px}
+.upd::before{content:"";width:7px;height:7px;border-radius:50%;background:#4f8a5c}
+.upd.bad{color:#c0392b;font-weight:600}.upd.bad::before{background:#c0392b}
+a.nt{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.cardio b.nophone{font-weight:500;color:var(--mute)}
+/* live feed (engine 47): a warning strip when the roster cannot be reached or the cardiology copy is old */
+.warn{display:none;border:1px solid #d9a3ad;border-left:4px solid #c0392b;background:color-mix(in srgb,#c0392b 8%,var(--card));color:var(--strong);border-radius:5px;padding:7px 12px;font-size:15px}
+.warn.on{display:block}.warn.amber{border-color:#e0c27a;border-left-color:#c99a2e;background:color-mix(in srgb,#c99a2e 10%,var(--card))}
+html.dark .warn{color:var(--ink)}
+.lk{border:0;background:none;color:var(--mute);font:500 14px 'Barlow',sans-serif;text-decoration:underline;cursor:pointer;padding:4px 6px}.lk[hidden]{display:none}
+#lk{margin:auto;width:min(640px,94vw);max-height:88vh;overflow:auto;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:20px 22px;font-size:17px;line-height:1.45}#lk::backdrop{background:rgba(10,12,15,.5)}
+#lk form{display:flex;justify-content:space-between;align-items:center;gap:12px}#lk h2{font-size:21px}#lk p{margin:10px 0 14px;color:var(--text,var(--ink))}.lknew{display:flex;gap:8px;flex-wrap:wrap}
+#lk input{flex:1 1 260px;min-height:42px;padding:0 12px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--ink);font:500 17px 'Barlow',sans-serif}
+#lkout:not(:empty){margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:5px;background:var(--bg)}#lkout code{display:block;margin:6px 0 10px;font:500 14px 'IBM Plex Mono',monospace;word-break:break-all;user-select:all}
+.lkrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}#lklist{margin-top:14px}.lkrow small{display:block;color:var(--mute);font-size:14px}
+.signin b{font-size:24px;color:var(--ink)}.signin p{margin:8px auto 20px;max-width:460px;line-height:1.45}.signin>div{text-align:center}.signin .btn{display:inline-flex;font-size:18px;padding:13px 34px}
+.wait{grid-column:1/-1;display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--mute)}
+noscript div{background:var(--warnbg);border:1px solid var(--warnline);color:var(--amber);padding:12px;border-radius:4px}
+/* Night theme (Auto after 19:00, or the Night button): charcoal, off-white text, colour only as lines and soft fills */
+html.dark{color-scheme:dark;--bg:#000;--card:#1c1c1e;--ink:#fff;--text:#ebebf0;--mute:#98989f;--dim:#636366;--line:#38383a;--ice:#64d2ff;--amber:#ffd60a;--red:#ff6961;--strong:#fff;--oc:#ebebf0;--cbink:#64a8ff;--warnbg:rgba(255,214,10,.12);--warnline:rgba(255,214,10,.35)}
+html.dark .pill.night{background:rgba(100,210,255,.12);color:#64d2ff;border-color:rgba(100,210,255,.3)}
+html.dark .role .rn,html.dark .hit .r{color:color-mix(in srgb,var(--c) 72%,#fff)}
+html.dark .role,html.dark .hit,html.dark #q{border-color:#2c2c2e}
+html.dark .role{border-left-color:var(--c);background:color-mix(in srgb,var(--c) 7%,var(--card))}
+html.dark .role.match{border-color:var(--c)}
+html.dark .wards span:not(.all){color:#fff;background:color-mix(in srgb,var(--c) 30%,var(--card));border-color:color-mix(in srgb,var(--c) 58%,var(--card))}
+html.dark .wards span.home{color:#fff;background:color-mix(in srgb,var(--c) 48%,var(--card))}
+html.dark .wards span.lit{background:var(--c);border-color:var(--c);color:#fff}
+html.dark .role.match{box-shadow:0 0 0 2px color-mix(in srgb,var(--c) 70%,transparent)}
+html.dark{--cb:#0a84ff}
+html.dark #q:focus{border-color:#4b6488;box-shadow:0 0 0 3px rgba(140,196,234,.12)}
+html.dark .board.searching .role:not(.match){opacity:.35}
+.theme{display:inline-flex;border:1px solid var(--line);border-radius:5px;overflow:hidden}
+.theme button{font:600 11px 'IBM Plex Mono',monospace;letter-spacing:1px;text-transform:uppercase;color:var(--mute);background:none;border:0;padding:0 8px;min-height:40px;cursor:pointer;transition:color .15s,background .15s}
+.theme button+button{border-left:1px solid var(--line)}
+.theme button[aria-pressed=true]{color:var(--ink);background:var(--card);box-shadow:inset 0 -2px 0 var(--amber)}
+html,body,.role,.hit,#q,.btn,.wards span{transition:background-color .4s,color .4s,border-color .4s}
+:focus-visible{outline:2px solid var(--ice);outline-offset:2px}
+@media(max-width:1100px),(max-height:700px){body{height:auto}.board{grid-template-columns:minmax(0,1fr)}.stack{grid-template-rows:none}.role{flex:none}.wards{flex:none}}
+@media(max-width:700px){.board{grid-template-columns:minmax(0,1fr)}.search{grid-template-columns:minmax(0,1fr)}.ans{grid-auto-flow:row}.role{grid-template-columns:minmax(0,1fr)}.role .rt{margin-top:6px}
+  .qhint{display:none}.viewday .ans{grid-template-columns:minmax(0,1fr)}.half{grid-template-columns:88px minmax(0,1fr)}.half .wards,.half .cx{grid-column:1/-1;margin-top:3px}.two .tp .pgr{margin-left:0;white-space:normal}
+  .daynav{order:-1;width:100%;gap:6px}.daynav button,.daynav input{padding:0 8px;height:42px;font-size:14px}.foot{padding-bottom:10px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<noscript><div>This screen needs JavaScript for the live clock. Open it from the Working-Bolt artifact link in a browser.</div></noscript>
+<div class="top">
+  <div>
+    <div class="brand"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 4.5v15M5.5 8.2l13 7.6M5.5 15.8l13-7.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg><span>Working-Bolt</span><b>Switchboard</b><span class="mock">Mock-up · fictional names</span></div>
+    <h1>Critical Care Associate on call now</h1>
+  </div>
+  <div class="right">
+    <div id="clock" class="right"></div>
+    <div class="theme" role="group" aria-label="Screen brightness"><button type="button" data-t="auto" title="Follows the computer's Light / Dark setting, like Apple apps">Auto</button><button type="button" data-t="day">Day</button><button type="button" data-t="night">Night</button></div>
+    <a class="btn" id="printlink" target="_blank" rel="opener" href="switchboard-print.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></svg>Printable on-call list</a>
+  </div>
+</div>
+
+<div class="search">
+  <div class="qwrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="q" autocomplete="off" spellcheck="false" placeholder="Who do I call? Type a ward" aria-label="Unit or ward"><span class="qhint">Esc clears</span></div>
+  <div class="ans" id="ans" aria-live="polite"></div>
+</div>
+
+<div class="viewing" id="viewing" role="status"></div>
+<div class="warn" id="warn" role="alert"></div>
+<div class="board" id="board"></div>
+<div class="foot"><span class="upd" id="upd"></span>
+  <div class="daynav" id="daynav" aria-label="Look at another day"><button type="button" data-d="-1">◀ Previous day</button><button type="button" class="now" id="vnow" aria-pressed="true">Today</button><button type="button" data-d="1">Next day ▶</button><input type="date" id="vdate" aria-label="Pick a date"></div>
+  <span id="footnote">Mock-up · all doctor names fictional · not connected to any system · test clock <code>?t=2026-12-16T18:30</code></span></div>
+
+<script>/* ===== Working-Bolt · switchboard CONFIG =====================================
+   MOCK-UP for discussion. Every doctor name is FICTIONAL. Nothing here is
+   connected to any real system.
+
+   This CONFIG is the reusable framework: another group, hospital or unit only
+   swaps this object (hospitals -> roles -> wards, the doctors list and the
+   roster); every page reads everything from it and nothing is hard-coded in
+   the pages. Pagers belong to the ROLE and never change; the person changes
+   daily, so the roster only says which doctor holds which role on which date.
+
+   roster["YYYY-MM-DD"][roleId] = { day: docId, night: docId }
+     night may also be a split: [{from:"17:00",to:"21:00",doc}, {from:"21:00",to:"08:00",doc}]
+     a day-only role has no night.
+   Here the roster is GENERATED (fictional, relative to today) so the mock-up
+   always looks live; in production it would come from the published schedule.
+   ========================================================================= */
+/* Unit colours = the Working-Bolt / Working-Bolt apps' hues, slightly matte (owner, 16 Dec: same scheme, a little less gloss, not greyed out; app values #ED8207 #3A70EE #41A00E #BF3654 #0A7B71 #14C28B): SICU blue, MICU green, CCU rose-red, Pasqua ICU teal-green, RGH Rapid orange, Pasqua Rapid / MSU green. */
+const CONFIG = {
+  group: "Critical Care Associates (CCA) · Regina",
+  brand: "Working-Bolt",
+  fictionalNames: true,
+  shifts: { day: "08:00", night: "17:00" },        // DAY 08:00–17:00, NIGHT 17:00–08:00
+  hospitals: [
+    {
+      id: "RGH", name: "Regina General", short: "RGH",
+      aliases: { "1D": ["Psych", "Psychiatry"], "ST": ["Surgical telemetry", "Telemetry"], "OR & Recovery": ["OR", "Recovery", "PACU"] },   // owner, 15 Dec: 1D = psych, ST = surgical telemetry; 16 Dec: OR & Recovery night = SICU (pin: owner verifies at the hospital); Short Stay settled 16 Dec, see Pasqua
+      wards: ["SICU","MICU","CCU","1A","1D","2A","2B","2C","2D","3E","3F","4B","4F","5A","5E","5F","6A","6F","ST","ER","CSU","MDRU","OR & Recovery"],
+      roles: [
+        { id: "RGH-RAPID", name: "Rapid Response", short: "RGH Rapid", colour: "#dd7d18", ink: "#a85a04",
+          codeBlue: "day", dayOnly: true,
+          dayLabel: "All wards, ER, CSU, MDRU, OR & Recovery, code blues",
+          offNote: "Day only. After 17:00 code blues go to the SICU, MICU and CCU CCAs; each takes its night wards.",
+          dayWards: ["1A","1D","2A","2B","2C","2D","3E","3F","4B","4F","5A","5E","5F","6A","6F","ST","ER","CSU","MDRU","OR & Recovery"],
+          nightWards: [] },
+        { id: "SICU", name: "SICU CCA", short: "SICU", colour: "#426fdc", ink: "#2350b8",
+          codeBlue: "night", homeUnit: "SICU",
+          oncall: { label: "Intensivist on call", dial: "4268" },   // owner, 16 Dec: speed dials
+          dayWards: ["SICU"], nightWards: ["SICU","2A","4B","5F","6A","ST","OR & Recovery"] },
+        { id: "MICU", name: "MICU CCA", short: "MICU", colour: "#4a9524", ink: "#2c6e09",
+          codeBlue: "night", homeUnit: "MICU",
+          oncall: { label: "Intensivist on call", dial: "4265" },
+          dayWards: ["MICU"], nightWards: ["MICU","1A","2B","2C","2D","3E","5A","5E","4F"] },
+        { id: "CCU", name: "CCU CCA", short: "CCU", colour: "#b44059", ink: "#962a42",
+          codeBlue: "night", homeUnit: "CCU",
+          oncall: { label: "Cardiology on call", note: "confirm with the cardiology roster", rosterUrl: "", cardiology: true },   // owner, 16 Dec ~22:20: cardiologists' numbers may show (from our feed) with fine print linking to the cardiology roster; rosterUrl = that roster's address (asked, not known yet: plain text until set)
+            // owner, 16 Dec: each cardiologist has their own number; read from the cardiology on-call schedule. Not our roster, so switchboard confirms it (owner, 16 Dec 21:1x)
+          dayWards: ["CCU"], nightWards: ["CCU","1D","3F","6F","ER","CSU","MDRU"] }
+      ]
+    },
+    {
+      id: "PH", name: "Pasqua", short: "PH",
+      aliases: { "PICUSU": ["PISU", "PSU"] },   // owner, 16 Dec: PICUSU (was written PISU here); by day Pasqua Rapid covers PICUSU and Short Stay, from 17:00 the PHICU CCA
+      wards: ["PHICU","PICUSU","MSU","2CSU","2CCU","3B","3D","4A","4B","4C","4D","5D","ABCC","ER","OR","Recovery","Short Stay"],
+      roles: [
+        { id: "PHICU", name: "PHICU CCA", short: "PHICU", colour: "#1a766d", ink: "#075f57",
+          codeBlue: "always", homeUnit: "PHICU",
+          oncall: { label: "Intensivist on call", dial: "4249" },
+          dayWards: ["PHICU"], nightWards: ["PHICU","PICUSU","ER","4D","5D","4C","OR","Recovery","Short Stay"] },
+        { id: "PH-RAPID", name: "Pasqua Rapid Response", nightName: "Pasqua MSU", whole: "Pasqua Rapid/MSU", short: "Pasqua Rapid", nightShort: "Pasqua MSU",   // owner, 17 Dec: parts and whole day
+          colour: "#2ab186", ink: "#0b7f5a",
+          codeBlueLabel: "Pasqua Rapid Response (day) · Pasqua MSU (night)", codeBlue: "always",
+          dayWards: ["PICUSU","Short Stay","MSU","3D","4A","4B","ABCC","2CSU","2CCU","ER","3B","4C","4D","5D","OR","Recovery"],
+          nightWards: ["MSU","3D","4A","4B","2CSU","2CCU","ABCC","3B"] }
+      ]
+    }
+  ],
+  // FICTIONAL names, invented for this mock-up.
+  doctors: {
+    d01:"Dr Ava Lindqvist", d02:"Dr Theo Brannock", d03:"Dr Nora Quillfeather", d04:"Dr Felix Ambervale",
+    d05:"Dr Iris Calderwood", d06:"Dr Owen Thistlewood", d07:"Dr Maya Ferncastle", d08:"Dr Jonah Pellworth",
+    d09:"Dr Lena Morrowby", d10:"Dr Silas Wrenfield", d11:"Dr Clara Dunmere", d12:"Dr Rafi Oakhurst",
+    d13:"Dr Hana Brightwater", d14:"Dr Elliot Stonemoor", d15:"Dr Priya Larkspur", d16:"Dr Mateo Ashgrove",
+    d17:"Dr Greta Hollowell", d18:"Dr Samir Kettleby", d19:"Dr Ingrid Fairholm", d20:"Dr Leo Marbleton",
+    d21:"Dr Zara Wintermere", d22:"Dr Tomas Reedsworth", d23:"Dr Mina Cloudsley", d24:"Dr Arlo Penhallow",
+    d25:"Dr Esme Rowanwood", d26:"Dr Kai Saltmarsh", d27:"Dr Ruth Emberley", d28:"Dr Nico Fallowfield",
+    d29:"Dr Juno Harrowgate", d30:"Dr Basil Inkwater"
+  },
+  holidays: { "12-25": "Christmas Day", "01-01": "New Year's Day" },   // stat holidays shown on the exceptions line (sample)
+  /* Cardiology on-call schedule (shape of the RGH cardiology PDF; FICTIONAL names, 555 numbers = not real):
+     CCU by the week (Mon-Sun), consults 08:00-17:00 on weekdays, on call every night (one person Fri-Sun),
+     STEMI / interventional daily. In production names + numbers come from the imported schedule. */
+  cardiologists: [],
+  roster: {},
+  revisedAt: null
+};
+
+/* ===== Engine: clock, who is on, who covers a ward, search =============== */
+const CS = (() => {
+  const pad = n => String(n).padStart(2, "0");
+  const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const day0 = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+  const at = (d, hhmm) => { const [h, m] = hhmm.split(":").map(Number); const x = new Date(d); x.setHours(h, m, 0, 0); return x; };
+  const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const MONTH = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  const dateLabel = d => `${DOW[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}`;
+
+  /* Clock. Test clock: ?t=2026-12-16T18:30 or #t-2026-12-16-1830 (the hash form
+     works inside the claude.ai viewer, which drops query strings). The fake
+     clock keeps ticking from that moment so the 08:00 / 17:00 switch can be watched. */
+  function parseFake() {
+    let s = null;
+    try { s = new URLSearchParams(location.search).get("t"); } catch (e) {}
+    const h = (location.hash || "").match(/^#t-(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})$/);
+    if (!s && h) s = `${h[1]}-${h[2]}-${h[3]}T${h[4]}:${h[5]}`;
+    if (!s) return null;
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2}))?/);
+    return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 12), +(m[5] || 0)) : null;
+  }
+  /* Deep link for A: ?h=PH&q=4B (or #q-4B / #h-PH-q-4B in the claude.ai viewer). */
+  function linkParams() {
+    const o = {};
+    try { const u = new URLSearchParams(location.search); if (u.get("h")) o.h = u.get("h"); if (u.get("q")) o.q = u.get("q"); ["f", "mode"].forEach(k => { if (u.get(k)) o[k] = u.get(k); }); } catch (e) {}
+    const m = (location.hash || "").match(/(?:h-([A-Z]+))?-?(?:q-([^&]+))?$/i);
+    if (m && /#.*(h-|q-)/.test(location.hash)) { if (m[1]) o.h = m[1].toUpperCase(); if (m[2]) o.q = decodeURIComponent(m[2]); }
+    return o;
+  }
+  const link = linkParams();
+  const fake = parseFake();
+  const offset = fake ? fake - Date.now() : 0;
+  /* Hospital time, whatever the computer's time zone (review 17 Dec): Regina = UTC-6 all year (no daylight saving).
+     wall(ms) gives a Date whose local fields are Regina's clock. In live mode the server's clock corrects a computer
+     that runs a few minutes off (setSkew from the feed's Date header). The test clock keeps its own fields. */
+  const TZ_HOURS = -6;
+  let skew = 0;
+  const wall = ms => { const r = new Date(ms + TZ_HOURS * 3600e3); return new Date(r.getUTCFullYear(), r.getUTCMonth(), r.getUTCDate(), r.getUTCHours(), r.getUTCMinutes(), r.getUTCSeconds(), r.getUTCMilliseconds()); };
+  const setSkew = ms => { skew = Number.isFinite(ms) && Math.abs(ms) < 12 * 3600e3 ? ms : 0; };
+  const now = () => fake ? new Date(Date.now() + offset) : wall(Date.now() + skew);
+  window.addEventListener("hashchange", () => { if (/^#t-/.test(location.hash) || fake) location.reload(); });
+
+  const hospitals = CONFIG.hospitals;
+  hospitals.forEach(h => h.roles.forEach(r => (r.hospital = h)));
+  const roles = hospitals.flatMap(h => h.roles);
+  const hosp = id => hospitals.find(h => h.id === id);
+  const doc = id => CONFIG.doctors[id] || "—";
+
+  /* Fictional roster, generated relative to "today" (the test clock counts),
+     so the samples always look live. 24 h on, then not the next day. */
+  function buildRoster(today) {
+    let seed = (today.getFullYear() * 100 + today.getMonth()) >>> 0;
+    const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+    const ids = Object.keys(CONFIG.doctors);
+    const start = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+    const end = new Date(today.getFullYear(), today.getMonth() + 5, 0);   // this month + 4 ahead (owner: >= 4 months published)
+    const tKey = ymd(today), t1Key = ymd(addDays(today, 1));
+    let prev = new Set();
+    for (let d = new Date(start); d <= end; d = addDays(d, 1)) {
+      const pool = ids.filter(i => !prev.has(i));
+      for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+      const entry = {}, used = new Set();
+      roles.forEach((r, i) => { const p = pool[i]; used.add(p); entry[r.id] = r.dayOnly ? { day: p } : { day: p, night: p }; });
+      const key = ymd(d);
+      if (key === tKey) {           // sample: today's MICU night is split 17:00–21:00 / 21:00–08:00
+        const late = pool[roles.length]; used.add(late);
+        entry.MICU.night = [{ from: "17:00", to: "21:00", doc: entry.MICU.day }, { from: "21:00", to: "08:00", doc: late }];
+      }
+      if (key === t1Key) {          // sample: tomorrow CCU day and night are different doctors
+        const n = pool[roles.length]; used.add(n); entry.CCU.night = n;
+      }
+      CONFIG.roster[key] = entry; prev = used;
+    }
+    CONFIG.revisedAt = at(addDays(today, -2), "14:20");
+  }
+  buildRoster(day0(new Date(+now() - 8 * 3600e3)));   // anchor on the roster day now on duty (before 08:00 = yesterday)
+
+  /* Which roster date + shift a moment belongs to. */
+  function slot(t) {
+    const D = CONFIG.shifts.day, N = CONFIG.shifts.night, c = hm(t);
+    if (c >= D && c < N) return { date: day0(t), shift: "day", from: at(t, D), to: at(t, N) };
+    if (c >= N) return { date: day0(t), shift: "night", from: at(t, N), to: at(addDays(t, 1), D) };
+    return { date: day0(addDays(t, -1)), shift: "night", from: at(addDays(t, -1), N), to: at(t, D) };
+  }
+  const segTime = (s, hhmm) => { let x = at(s.date, hhmm); if (s.shift === "night" && hhmm < CONFIG.shifts.night) x = addDays(x, 1); return x; };
+
+  /* Who holds a role at moment t: {doc, from, to, shift, split, segs} or null. */
+  function onDuty(role, t) {
+    const s = slot(t), e = (CONFIG.roster[ymd(s.date)] || {})[role.id];
+    const v = e && e[s.shift];
+    if (!v) return null;
+    if (typeof v === "string") return { doc: v, from: s.from, to: s.to, shift: s.shift, date: s.date };
+    for (const g of v) {
+      const f = segTime(s, g.from), to = segTime(s, g.to);
+      if (t >= f && t < to) return { doc: g.doc, from: f, to, shift: s.shift, date: s.date, split: true, segs: v };
+    }
+    return null;
+  }
+  const roleName = (r, shift) => (shift === "night" && r.nightName) ? r.nightName : r.name;
+  const roleShort = (r, shift) => (shift === "night" && r.nightShort) ? r.nightShort : r.short;
+  const wardsOf = (r, shift) => shift === "night" ? r.nightWards : r.dayWards;
+
+  /* Who covers a ward at moment t: {role, duty} ; null = not on any list. */
+  function coverage(h, ward, t) {
+    const s = slot(t).shift;
+    for (const r of h.roles) {
+      if (r.homeUnit === ward || wardsOf(r, s).includes(ward)) {
+        if (r.dayOnly && s === "night") continue;
+        return { role: r, duty: onDuty(r, t) };
+      }
+    }
+    return null;
+  }
+
+  /* Upcoming handover moments (08:00, 17:00 and split times), sorted. */
+  function boundaries(t, days = 3) {
+    const out = [], base = day0(addDays(t, -1));
+    for (let i = 0; i <= days; i++) {
+      const d = addDays(base, i);
+      [CONFIG.shifts.day, CONFIG.shifts.night].forEach(x => out.push(at(d, x)));
+      const e = CONFIG.roster[ymd(d)] || {};
+      Object.values(e).forEach(v => ["day", "night"].forEach(sh => Array.isArray(v[sh]) && v[sh].forEach(g => out.push(segTime({ date: d, shift: sh }, g.from)))));   // split day (late start / early finish) and split night
+    }
+    return out.filter(x => x > t).sort((a, b) => a - b).filter((x, i, a) => i === 0 || +x !== +a[i - 1]);
+  }
+  const nextHandover = t => boundaries(t).find(x => hm(x) === CONFIG.shifts.day || hm(x) === CONFIG.shifts.night);
+  const covKey = c => c ? roleName(c.role, c.duty ? c.duty.shift : "") + "|" + (c.duty ? c.duty.doc : "") : "none";
+  function nextChange(h, ward, t) {
+    const cur = covKey(coverage(h, ward, t));
+    for (const b of boundaries(t)) { const c = coverage(h, ward, b); if (covKey(c) !== cur) return { at: b, cov: c }; }
+    return null;
+  }
+  /* For a role: when does the PERSON change (a doctor holding day and night
+     keeps it to 08:00), and who is the next person.  {until, at, duty} */
+  /* Until when the person on a role now stays on it, also when nobody follows them (or no later day is loaded): never just "17:00" for a 24 h call (Working-Bolt chat, 17 Dec). */
+  function dutyUntil(r, t) {
+    const d = onDuty(r, t); if (!d) return null;
+    let to = d.to;
+    for (const b of boundaries(t)) { if (b < to) continue; const x = onDuty(r, b); if (!x || x.doc !== d.doc || +b !== +to) break; to = x.to; }
+    return to;
+  }
+  function nextOnRole(r, t) {
+    const d = onDuty(r, t), bs = boundaries(t);
+    let i = 0;
+    if (d) { while (i < bs.length) { const x = onDuty(r, bs[i]); if (!x || x.doc !== d.doc) break; i++; } }
+    const until = d ? bs[i] : null;
+    for (; i < bs.length; i++) { const x = onDuty(r, bs[i]); if (x && (!d || x.doc !== d.doc)) return { until, at: bs[i], duty: x }; }
+    return null;
+  }
+  /* Same person, new role name at 17:00 (Pasqua Rapid -> MSU CCA). */
+  const renameNote = (r, d) => d && d.shift === "day" && r.nightName ? ` · same doctor becomes ${r.nightName} at ${CONFIG.shifts.night}` : "";
+  function inText(ms) {
+    const m = Math.max(0, Math.round(ms / 60000)), h = Math.floor(m / 60), r = m % 60;
+    return h ? `${h} h ${pad(r)} min` : `${r} min`;
+  }
+  function status(t) {
+    const s = slot(t), next = nextHandover(t);
+    return { shift: s.shift, label: s.shift === "day" ? "DAY 08:00–17:00" : "NIGHT 17:00–08:00",
+             next, nextIn: inText(next - t), clock: hm(t), date: dateLabel(t), fake: !!fake };
+  }
+  /* Active code-blue pagers for a hospital now. */
+  function codeBlue(h, t) {
+    const s = slot(t).shift;
+    return h.roles.filter(r => r.codeBluePager).map(r => {
+      const active = r.codeBlue === "always" || r.codeBlue === s;
+      return { role: r, pager: r.codeBluePager, label: r.codeBlueLabel || roleShort(r, s), active, duty: active ? onDuty(r, t) : null,
+               when: r.codeBlue === "day" ? "08:00–17:00" : r.codeBlue === "night" ? "17:00–08:00" : "24 h" };
+    });
+  }
+
+  /* Search: ward / unit names, per hospital. Exact first, then starts-with. */
+  const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+  function searchWards(q, h) {
+    const n = norm(q); if (!n) return [];
+    const list = h ? [h] : hospitals, exact = [], pre = [], part = [];
+    list.forEach(H => H.wards.forEach(w => {
+      const keys = [w].concat((H.aliases && H.aliases[w]) || []).map(norm);
+      if (keys.some(k => k === n)) exact.push({ h: H, ward: w });
+      else if (keys.some(k => k.startsWith(n))) pre.push({ h: H, ward: w });
+      else if (n.length > 1 && keys.some(k => k.includes(n))) part.push({ h: H, ward: w });
+    }));
+    return exact.concat(pre, part);
+  }
+  function searchDoctors(q, t) {
+    const n = norm(q); if (n.length < 3) return [];
+    return Object.entries(CONFIG.doctors).filter(([id, nm]) => norm(nm.replace(/^Dr /, "")).includes(n))
+      .map(([id, nm]) => ({ id, name: nm, roles: roles.filter(r => { const d = onDuty(r, t); return d && d.doc === id; }) }));
+  }
+
+  /* Live (engine 47): replace the invented roster with GET /api/cs/switchboard. The feed sends the CONFIG
+     (hospitals, roles, pagers, wards), who holds each role from yesterday to the day after tomorrow (after swaps,
+     covers and splits), the cardiologists on call and the stat holidays. Names are the ids here. */
+  const live = { on: false, at: null, stale: false, error: null, oncallAsOf: null, cardiology: [], holidays: [], intensivists: [], covers: null };
+  const hhmm = s => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || "")); return m ? pad(+m[1]) + ":" + m[2] : s; };   // "8:00" → "08:00" (times are compared as text)
+  const colour = (c, dflt) => /^#[0-9a-f]{3,8}$/i.test(String(c || "")) ? c : dflt;   // only plain colours go into style attributes
+  /* Owner's names (17 Dec) win over the feed's: engine 56 still sends "Rapid Response CCA" / "MSU CCA". */
+  const OWN_NAMES = {}; hospitals.forEach(h => h.roles.forEach(r => { if (r.whole) OWN_NAMES[r.id] = { name: r.name, nightName: r.nightName, whole: r.whole, short: r.short, nightShort: r.nightShort, codeBlueLabel: r.codeBlueLabel }; }));
+  function load(j) {
+    j.hospitals.forEach(h => { h.id = String(h.id).replace(/[^\w-]/g, ""); h.roles.forEach(r => { r.hospital = h; r.colour = colour(r.colour, "#7a869b"); r.ink = colour(r.ink, "#3b4558"); Object.assign(r, OWN_NAMES[r.id]); }); });
+    hospitals.splice(0, hospitals.length, ...j.hospitals);
+    roles.splice(0, roles.length, ...hospitals.flatMap(h => h.roles));
+    if (j.shifts) CONFIG.shifts = { ...j.shifts, day: hhmm(j.shifts.day), night: hhmm(j.shifts.night) };
+    const docs = {}, roster = {}, segs = {};
+    j.duty.forEach(x => { x.from = hhmm(x.from); x.to = hhmm(x.to); docs[x.name] = x.name; const k = x.date + "|" + x.roleId + "|" + x.shift; (segs[k] = segs[k] || []).push(x); });
+    Object.values(segs).forEach(a => {
+      const x = a[0], whole = a.length === 1 && x.from === (x.shift === "day" ? CONFIG.shifts.day : CONFIG.shifts.night) && x.to === (x.shift === "day" ? CONFIG.shifts.night : CONFIG.shifts.day);
+      const e = (roster[x.date] = roster[x.date] || {}), r = (e[x.roleId] = e[x.roleId] || {});
+      r[x.shift] = whole ? x.name : a.map(y => ({ from: y.from, to: y.to, doc: y.name }));
+    });
+    CONFIG.doctors = docs; CONFIG.roster = roster;
+    CONFIG.revisedAt = j.revisedAt ? wall(j.revisedAt * 1000) : null;
+    Object.assign(live, { on: true, at: wall(j.asOf * 1000), stale: !!j.stale, error: null, oncallAsOf: j.oncallAsOf ? wall(j.oncallAsOf * 1000) : null,
+                          cardiology: j.cardiology || [], holidays: j.holidays || [], intensivists: j.intensivists || [], covers: j.covers || null });   // covers = the days the source really read
+  }
+  /* the feed's cardiology rows for the roster day of moment t, in switchboard's order; a missing phone stays empty */
+  function cardioLive(t) {
+    const s = slot(t), d = ymd(s.date), wd = s.date.getDay(), next = ymd(addDays(s.date, 1)), hol = x => live.holidays.some(h => h.date === x);
+    const weekend = wd === 0 || wd === 6 || hol(d) || (s.shift === "night" && (wd === 5 || hol(next)));   // a stat holiday runs like a weekend day
+    const rows = live.cardiology.filter(x => x.date === d);
+    /* STEMI by day and by night may be two people: use 'STEMI day' / 'STEMI night' (or a shift field) when the feed sends it */
+    const one = r => r === "STEMI" ? rows.find(x => x.role === "STEMI " + s.shift || (x.role === "STEMI" && x.shift === s.shift)) || rows.find(x => x.role === "STEMI")
+                                   : rows.find(x => x.role === r && x.shift === s.shift) || rows.find(x => x.role === r && !x.shift);
+    const out = [], add = (label, x) => x && out.push({ label, name: x.name, phone: x.phone || "" });
+    if (s.shift === "day" && !weekend && one("Consults 8-5")) add("Consults 08–17", one("Consults 8-5")); else add(weekend ? (hol(d) ? "On call (stat holiday)" : "On call (weekend)") : "On call 17–08", one("On call"));
+    add("STEMI / interventional", one("STEMI"));
+    add("In CCU this week", one("CCU"));
+    return out;
+  }
+
+  /* Cardiology on call at moment t: rows {label, name, phone} in the order switchboard needs them. */
+  function cardio(t) {
+    if (live.on) return cardioLive(t);
+    const C = CONFIG.cardiologists, s = slot(t), d = s.date, n = Math.floor(day0(d) / 864e5);
+    const wk = Math.floor((n + 3) / 7), wd = d.getDay(), weekend = wd === 0 || wd === 6 || (wd === 5 && s.shift === "night");
+    const pick = i => C[((i % C.length) + C.length) % C.length];
+    const row = (label, i) => ({ label, name: pick(i)[0], phone: pick(i)[1] });
+    const out = [];
+    if (s.shift === "day" && wd !== 0 && wd !== 6) out.push(row("Consults 08–17", wk + 2));
+    else out.push(row(weekend ? "On call (weekend)" : "On call 17–08", weekend ? wk + 5 : wk + 3 + (wd % 2)));
+    out.push(row("STEMI / interventional", n + 1));
+    out.push(row("In CCU this week", wk));
+    return out;
+  }
+
+  /* the intensivist's name for a unit at moment t, when the source has it (Working-Bolt's on-call list) */
+  const intensivist = (r, t) => { const s = slot(t), d = ymd(s.date), x = live.intensivists.find(y => y.roleId === r.id && y.date === d && y.shift === s.shift); return x ? x.name : ""; };
+  const rosterNote = (oc, cls) => !oc.note ? "" : /^https?:\/\//i.test(oc.rosterUrl || "")
+    ? `<a class="${cls}" href="${esc(oc.rosterUrl)}" target="_blank" rel="noopener noreferrer">(${esc(oc.note)})</a>` : `<span class="${cls}">(${esc(oc.note)})</span>`;
+  return { rosterNote, intensivist, cardio, load, live, link, CONFIG, wall, setSkew, pad, ymd, addDays, day0, at, hm, esc, dateLabel, DOW, MON, MONTH, now, fake, hospitals, roles, hosp, doc,
+           slot, onDuty, roleName, roleShort, wardsOf, coverage, boundaries, nextHandover, nextChange, nextOnRole, dutyUntil, renameNote,
+           inText, status, codeBlue, searchWards, searchDoctors, norm };
+})();
+</script>
+<script>
+/* Working-Bolt → switchboard. Turns Working-Bolt's loaded group roster into the feed the switchboard pages read.
+   The host app (same origin: the page's opener frame) provides window.WB_SWITCHBOARD:
+     load(fromISO, toISO) → Promise<{ rows, oncall, from, to, loadedAt, numbers? }>
+       rows     = S.group rows from norm(): { date, unit, buddy, start, end, ov, doc, pending }
+       oncall   = oncall_roster rows: { date, unit, role, name, imported_at? } (from 7 days before fromISO, for the Friday rule)
+       from, to = the days the rows really cover (ISO); loadedAt = ms when Lightning Bolt last answered
+       numbers  = optional { "<roleId>": { pager, codeBluePager }, "<hospitalId>": { switchboard } } from a private place
+   Nothing is stored and nothing is sent anywhere. No pager numbers are in this file (Working-Bolt's code is public). */
+const WB_FEED = (() => {
+  const UNIT = { RR: "RGH-RAPID", SICU: "SICU", MICU: "MICU", CCU: "CCU", PHICU: "PHICU", PRR: "PH-RAPID", MSU: "PH-RAPID" };
+  const DAY = 8 * 60, NIGHT = 17 * 60, H24 = 1440;
+  const real = n => n && n !== "—" && !/^empty$/i.test(String(n).trim()) && !/no mri/i.test(n);   // same rule as Working-Bolt's realDoc
+  const ord = iso => Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 864e5);
+  const iso = n => new Date(n * 864e5).toISOString().slice(0, 10);
+  const min = s => +s.slice(0, 2) * 60 + +s.slice(3, 5);
+  const hm = m => { m = ((m % H24) + H24) % H24; return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); };
+
+  /* who holds each role, per roster day (08:00 to 08:00) and shift. Pieces keep their hours; a moment with two different
+     names shows both ("A / B") instead of picking one; a moment with nobody stays empty. */
+  function duty(rows, from, to) {
+    const by = {};
+    for (const g of rows) {
+      const role = UNIT[g.unit];
+      if (!role || g.buddy || !real(g.doc) || !g.start || !g.end) continue;
+      const s = ord(g.date) * H24 + min(g.start); let e = ord(g.date) * H24 + min(g.end);
+      if (g.ov || e <= s) e += H24;
+      (by[role] = by[role] || []).push({ s, e, n: String(g.doc).trim() });
+    }
+    const out = [];
+    for (const role of Object.keys(by)) {
+      const list = by[role];
+      for (let d = ord(from); d <= ord(to); d++) for (const shift of ["day", "night"]) {
+        if (role === "RGH-RAPID" && shift === "night") continue;
+        const a = d * H24 + (shift === "day" ? DAY : NIGHT), b = d * H24 + (shift === "day" ? NIGHT : H24 + DAY);
+        const hit = list.filter(x => x.s < b && x.e > a); if (!hit.length) continue;
+        const cuts = [...new Set([a, b, ...hit.flatMap(x => [x.s, x.e])])].filter(x => x >= a && x <= b).sort((x, y) => x - y), seg = [];
+        for (let i = 0; i + 1 < cuts.length; i++) {
+          const name = [...new Set(hit.filter(x => x.s <= cuts[i] && x.e >= cuts[i + 1]).map(x => x.n))].sort().join(" / ");
+          const last = seg[seg.length - 1];
+          if (last && last.name === name) last.e = cuts[i + 1]; else seg.push({ s: cuts[i], e: cuts[i + 1], name });
+        }
+        for (const x of seg) if (x.name) out.push({ date: iso(d), roleId: role, shift, from: hm(x.s), to: hm(x.e), name: x.name });
+      }
+    }
+    return out;
+  }
+
+  /* the on-call list: a blank night = the day person; IN CCU = the day's 'ccu' row, else Friday's day name (Fri → Thu);
+     one intensivist covers every ICU overnight (as Working-Bolt shows it) */
+  function oncall(rows, from, to) {
+    const m = new Map(rows.map(r => [r.date + "|" + r.unit + "|" + r.role, String(r.name || "").trim()]));
+    const nm = (d, u, r) => m.get(iso(d) + "|" + u + "|" + r) || "", cardiology = [], intensivists = [];
+    for (let d = ord(from); d <= ord(to); d++) {
+      const date = iso(d), dow = (d + 4) % 7, add = (role, name, shift) => name && cardiology.push({ date, role, name, ...(shift ? { shift } : {}) });
+      add("Consults 8-5", nm(d, "CCU", "consults"));
+      add("On call", nm(d, "CCU", "day"), "day"); add("On call", nm(d, "CCU", "oncall") || nm(d, "CCU", "day"), "night");
+      add("STEMI", nm(d, "CCU", "stemi_day"), "day"); add("STEMI", nm(d, "CCU", "stemi_oncall") || nm(d, "CCU", "stemi_day"), "night");
+      const fri = d - ((dow + 2) % 7);
+      add("CCU", nm(d, "CCU", "ccu") || nm(fri, "CCU", "unit") || nm(fri, "CCU", "day"));
+      const count = {}; ["SICU", "MICU", "PHICU"].forEach(u => { const n = nm(d, u, "oncall"); if (n) count[n] = (count[n] || 0) + 1; });
+      const night = Object.keys(count).sort((a, b) => count[b] - count[a])[0] || "";
+      ["SICU", "MICU", "PHICU"].forEach(u => { const n = nm(d, u, "day");
+        if (n) intensivists.push({ date, roleId: u, shift: "day", name: n });
+        if (night) intensivists.push({ date, roleId: u, shift: "night", name: night }); });
+    }
+    return { cardiology, intensivists };
+  }
+
+  function feed(hospitals, x, from, to) {
+    const num = x.numbers || {}, imp = (x.oncall || []).filter(r => r.unit === "CCU" && r.imported_at).map(r => String(r.imported_at)).sort().pop();
+    const hs = JSON.parse(JSON.stringify(hospitals));
+    hs.forEach(h => { Object.assign(h, num[h.id] || {}); h.roles.forEach(r => Object.assign(r, num[r.id] || {})); });
+    if (imp) hs.forEach(h => h.roles.forEach(r => { if (r.oncall && r.oncall.cardiology) r.oncall.note = `copied ${+imp.slice(8, 10)} ${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][+imp.slice(5, 7) - 1]}, ${r.oncall.note}`; }));
+    return { ok: true, asOf: Math.floor(x.loadedAt / 1000), stale: false, oncallAsOf: null, revisedAt: null, shifts: { day: "08:00", night: "17:00" },
+             hospitals: hs, duty: duty(x.rows, from, to), ...oncall(x.oncall || [], from, to), holidays: [], covers: { from: x.from, to: x.to } };
+  }
+  return { feed, duty, oncall, ord, iso };
+})();
+
+/* the pages' data source: ask the host app, answer like the feed does */
+(() => {
+  const PURE = JSON.stringify(CS.CONFIG.hospitals, (k, v) => k === "hospital" ? undefined : v);
+  const host = () => { for (const w of [() => window, () => window.parent, () => window.opener, () => window.opener.parent]) { try { const x = w(); if (x && x.WB_SWITCHBOARD) return x.WB_SWITCHBOARD; } catch (e) {} } /* the print page in its own tab: opener = the on-call iframe, its parent = Working-Bolt */ return null; };
+  const reply = (ok, j) => ({ ok, status: ok ? 200 : 503, headers: { get: () => null }, json: async () => j });
+  const limit = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error("slow")), ms))]);
+  window.CS_SOURCE = async u => {
+    const h = host(); if (!h) return reply(false, { say: "Open this screen from Working-Bolt, signed in." });
+    const today = CS.ymd(CS.slot(CS.now()).date), month = u.get("month"), at = (u.get("at") || "").slice(0, 10) || today, o = WB_FEED.ord, i = WB_FEED.iso;
+    const from = month ? month + "-01" : i(o(at) - 2), to = month ? i(o(month + "-01") + 30) : i(o(at) + 3);
+    let x; try { x = await limit(h.load(from, to), month ? 30000 : 9000); } catch (e) { return reply(false, { say: "Working-Bolt could not read the roster." }); }
+    if (!x || !Array.isArray(x.rows) || !x.rows.length || !x.loadedAt) return reply(false, { say: "Working-Bolt has no group roster loaded yet." });
+    if (to < x.from || from > x.to || (!month && (at < x.from || at > x.to))) return reply(false, { code: "range", say: "Working-Bolt has no roster loaded for these days." });
+    return reply(true, WB_FEED.feed(JSON.parse(PURE), x, from, to));
+  };
+})();
+</script>
+<script>
+{
+  const { esc } = CS;
+  const q = document.getElementById("q");
+  if (CS.link.q) q.value = CS.link.q;
+  /* Another day (owner, 17 Dec): ◀ / date / ▶ at the bottom show a whole roster day, before and after 17:00 side by side. A yellow
+     strip says it is not today; "Today" (or 5 minutes without a click) returns to the live screen. */
+  let viewAt = null, navAt = 0;
+  const VIEW_IDLE = 5 * 60000, T = () => viewAt || CS.now();
+  const untilTxt = d => CS.hm(d) + (CS.ymd(d) === CS.ymd(T()) ? "" : CS.ymd(d) === CS.ymd(new Date(T().getFullYear(), T().getMonth(), T().getDate() + 1)) ? " tomorrow" : " " + CS.dateLabel(d));
+
+  /* Which wards the search hits, per hospital: exact first, else the best prefix match. */
+  function lookup(v) {
+    if (!v.trim()) return [];
+    const all = CS.searchWards(v), n = CS.norm(v), out = [];
+    CS.hospitals.forEach(h => {
+      const ex = all.filter(x => x.h === h).find(x => CS.norm(x.ward) === n || ((h.aliases || {})[x.ward] || []).some(a => CS.norm(a) === n));
+      if (ex) out.push(ex);
+    });
+    return out.length ? out : all.slice(0, 4);   // no exact name: show the closest few, not just the first (review 17 Dec: "ICU")
+  }
+  const NOON = d => CS.at(d, "12:00"), EVE = d => CS.at(d, "22:00");   // a moment in each half of a roster day
+  function hitRows(x, t) {
+    if (!viewAt) return hitRow(x, t);
+    const d = CS.slot(t).date;
+    return hitRow(x, NOON(d), "before 17:00") + hitRow(x, EVE(d), "after 17:00");
+  }
+  function hitRow(x, t, when) {
+    const c = CS.coverage(x.h, x.ward, t), sh = CS.slot(t).shift, place = esc(x.h.name) + (when ? `<br>${when}` : "");
+    if (!c) return `<div class="hit none"><i></i><div class="w">${esc(x.ward)}<small>${place}</small></div><div class="r">Not on the CCA list now<span>Ask the switchboard lead</span></div><div></div></div>`;
+    const d = c.duty;
+    return `<div class="hit" style="--c:${c.role.colour};--k:${c.role.ink}"><i></i>
+      <div class="w">${esc(x.ward)}<small>${place}</small></div>
+      <div class="r">${esc(CS.roleName(c.role, sh))}<span>${d ? esc(CS.doc(d.doc)) : "Nobody rostered"}</span></div>
+      <div class="p">${esc(c.role.pager || "")}</div></div>`;
+  }
+  function answer(t) {
+    const v = q.value.trim(), el = document.getElementById("ans");
+    if (!v) { el.innerHTML = `<div class="msg">Type a ward or unit (4B, ER, PICUSU …): the doctor to page lights up on the board.</div>`; return []; }
+    const hits = lookup(v);
+    if (hits.length) { el.innerHTML = hits.map(x => hitRows(x, t)).join(""); return hits; }
+    if (viewAt) {   /* another day: where this doctor is before and after 17:00 */
+      const d0 = CS.slot(t).date, rows = [["before 17:00", NOON(d0)], ["after 17:00", EVE(d0)]].flatMap(([w, at]) => CS.searchDoctors(v, at).flatMap(d => d.roles.filter(r => !(r.dayOnly && w === "after 17:00")).map(r => ({ w, at, d, r }))));
+      if (rows.length) { el.innerHTML = rows.slice(0, 4).map(({ w, at, d, r }) => `<div class="hit" style="--c:${r.colour};--k:${r.ink}"><i></i><div class="w">${esc(CS.roleShort(r, CS.slot(at).shift))}<small>${esc(r.hospital.name)}<br>${w}</small></div><div class="r">${esc(CS.roleName(r, CS.slot(at).shift))}<span>${esc(d.name)}</span></div><div class="p">${esc(r.pager || "")}</div></div>`).join(""); return []; }
+    }
+    const docs = CS.searchDoctors(v, t).filter(d => d.roles.length);
+    if (docs.length) {
+      el.innerHTML = docs.slice(0, 2).flatMap(d => d.roles.map(r => `<div class="hit" style="--c:${r.colour};--k:${r.ink}"><i></i><div class="w">${esc(r.short)}<small>${esc(r.hospital.name)}</small></div><div class="r">${esc(CS.roleName(r, CS.slot(t).shift))}<span>${esc(d.name)}</span></div><div class="p">${esc(r.pager || "")}</div></div>`)).join("");
+      return [];
+    }
+    el.innerHTML = `<div class="msg">No unit or ward “${esc(v)}” at either hospital.</div>`;
+    return [];
+  }
+
+  function wardChips(r, d, sh, lit) {
+    if (!d && r.dayOnly && sh === "night") return `<div class="wards"><span class="all">${esc(r.offNote || "Off now.")}</span></div>`;
+    const list = [r.homeUnit, ...CS.wardsOf(r, sh)].filter((x, i, a) => x && a.indexOf(x) === i);
+    const lead = sh === "day" && r.dayLabel ? `<span class="all">All wards + code blues:</span>` : "";
+    return `<div class="wards">${lead}${list.map(w => `<span class="${w === r.homeUnit ? "home" : ""}${lit.has(w) ? " lit" : ""}">${esc(w)}</span>`).join("")}</div>`;
+  }
+  function oncall(r, t) {
+    if (!r.oncall) return "";
+    if (r.oncall.cardiology) return `<div class="oc card"><span class="k">${esc(r.oncall.label)}</span>${r.oncall.note ? " " + CS.rosterNote(r.oncall, "nt") : ""}<div class="cardio">${CS.cardio(t).map(x => `<span class="l">${esc(x.label)}</span><span class="n">${esc(x.name)}</span>${x.phone ? `<b>${esc(x.phone)}</b>` : window.CS_SOURCE ? "<b></b>" : `<b class="nophone">see roster</b>`}`).join("")}</div></div>`;
+    return `<div class="oc"><span class="k">${esc(r.oncall.label)}</span>${CS.intensivist(r, t) ? `<b class="inm">${esc(CS.intensivist(r, t))}</b> ` : ""}speed dial <b>${esc(r.oncall.dial)}</b></div>`;
+  }
+  /* another day: the whole roster day (08:00 to 08:00) on one card, before and after 17:00, so no clock decides which half you see */
+  function dayCard(h, r, t, lit) {
+    const d = CS.slot(t).date, e = (CS.CONFIG.roster[CS.ymd(d)] || {})[r.id] || {}, name = r.whole || r.name;
+    const half = (sh, at) => {
+      const v = e[sh], off = r.dayOnly && sh === "night", segs = typeof v === "string" ? [{ doc: v }] : (v || []);
+      const who = off ? `<div class="who offd">Off</div>` : segs.length ? `<div class="who">${segs.map(g => `<span>${g.from ? `<i>${g.from.slice(0, 2)}–${g.to.slice(0, 2)}</i>` : ""}${esc(CS.doc(g.doc))}</span>`).join("")}</div>` : `<div class="who none">Nobody listed</div>`;
+      const oc = r.oncall && r.oncall.cardiology ? `<div class="cx">${CS.cardio(at).map(x => `${esc(x.label)} <b>${esc(x.name)}</b>`).join(" · ")}</div>`
+        : r.oncall && CS.intensivist(r, at) ? `<div class="cx">Intensivist <b>${esc(CS.intensivist(r, at))}</b></div>` : "";
+      const list = [r.homeUnit, ...CS.wardsOf(r, sh)].filter((x, i, a) => x && a.indexOf(x) === i);
+      return `<div class="half"><div class="h">${sh === "day" ? "Before 17:00<small>08–17</small>" : "After 17:00<small>17–08</small>"}</div>${who}
+        <div class="wards">${off ? `<span class="all">Code blues go to the SICU, MICU and CCU CCAs.</span>` : list.map(w => `<span class="${w === r.homeUnit ? "home" : ""}${lit.has(w) ? " lit" : ""}">${esc(w)}</span>`).join("")}</div>${oc}</div>`;
+    };
+    const hit = ["day", "night"].some(sh => !(r.dayOnly && sh === "night") && [r.homeUnit, ...CS.wardsOf(r, sh)].some(w => lit.has(w)));
+    return `<div class="role two${hit ? " match" : ""}" style="--c:${r.colour};--k:${r.ink}"><div class="tp"><span class="rn">${esc(name)}</span><span class="pgr">${r.oncall && r.oncall.dial ? `Intensivist speed dial <b>${esc(r.oncall.dial)}</b>` : r.oncall && r.oncall.cardiology ? CS.rosterNote(r.oncall, "nt") : ""}${r.pager ? ` &nbsp;Pager <b>${esc(r.pager)}</b>` : ""}</span></div>${half("day", NOON(d))}${half("night", EVE(d))}</div>`;
+  }
+  function card(h, r, t, lit) {
+    const sh = CS.slot(t).shift, d = CS.onDuty(r, t), nx = CS.nextOnRole(r, t), gap = !d && !(r.dayOnly && sh === "night");   // gap = the roster names nobody: not the same as "off"
+
+    const cov = d && [...lit].some(w => { const c = CS.coverage(h, w, t); return c && c.role === r; });
+    const oc = oncall(r, t);
+    return `<div class="role ${d ? "" : "off"}${cov ? " match" : ""}" style="--c:${r.colour};--k:${r.ink}">
+      <div class="id"><div class="rn">${esc(CS.roleName(r, d ? d.shift : sh))}${d && d.split ? (d.shift === "night" ? " · split night" : " · split day") : ""}</div>
+        <div class="dn">${d ? esc(CS.doc(d.doc)) : gap ? "Nobody listed" : "Off now"}</div>
+        <div class="un">${d ? `until <b>${untilTxt(CS.dutyUntil(r, t))}</b>` : gap ? "confirm with the unit" + (nx ? " · next" : "") : "back"}${nx ? `${d ? " → " : " "}${d && +nx.at === +CS.dutyUntil(r, t) ? "" : untilTxt(nx.at) + " "}<b>${esc(CS.doc(nx.duty.doc))}</b>` : ""}</div>
+        ${r.pager ? `<div class="pg"><small>Pager</small><b>${esc(r.pager)}</b></div>` : ""}
+</div>
+      <div class="rt">${wardChips(r, d, sh, cov ? lit : new Set())}${oc}</div></div>`;
+  }
+
+  /* inactive code-blue pagers, grouped by their hours: "17:00–08:00: #0000 SICU · #0000 MICU" */
+  function offCb(cb, sh) {
+    const g = {};
+    cb.filter(x => !x.active).forEach(x => (g[x.when] = g[x.when] || []).push(`#${esc(x.pager)} ${esc(CS.roleShort(x.role, sh))}`));
+    return Object.entries(g).map(([w, l]) => `<span class="off">${esc(w)}: ${l.join(" · ")}</span>`).join("");
+  }
+  /* Brightness: Auto = follow the computer's Light/Dark setting, like Apple (owner, 16 Dec); the choice is kept on this computer. ?theme=day|night|auto in the link sets it. */
+  const TKEY = "cs-sb-theme";
+  const qs = new URLSearchParams(location.search).get("theme");
+  if (/^(auto|day|night)$/.test(qs || "")) { try { localStorage.setItem(TKEY, qs); } catch (e) {} }
+  const themeMode = () => { try { return localStorage.getItem(TKEY) || qs || "auto"; } catch (e) { return qs || "auto"; } };
+  function applyTheme() {
+    const m = themeMode();
+    const sys = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
+    document.documentElement.classList.toggle("dark", m === "night" || (m === "auto" && sys));
+    document.querySelectorAll(".theme button").forEach(b => b.setAttribute("aria-pressed", b.dataset.t === m));
+  }
+  document.querySelectorAll(".theme button").forEach(b => b.addEventListener("click", () => { try { localStorage.setItem(TKEY, b.dataset.t); } catch (e) {} applyTheme(); }));
+  applyTheme();
+  if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
+  /* Live feed (engine 47): ?k=<this computer's switchboard link> or ?live (signed-in scheduler / head / owner) reads
+     GET /api/cs/switchboard on the same server every minute (304 when nothing changed). Without either: the invented mock-up. */
+  const P = new URLSearchParams(location.search), KEY = P.get("k"), LIVE = !!KEY || P.has("live") || !!window.CS_SOURCE;   // CS_SOURCE(params): another app hands over the same feed (Working-Bolt)
+  let tag = null, lastOk = null, waiting = LIVE, busy = false, again = false, have = null, signin = false;   // signin: the server wants a sign-in (owner, 17 Dec: "not sure where I can sign in")
+  /* ?copy=<text>: a private test copy of an older roster says so on every screen (never page from it) */
+  const COPY = (P.get("copy") || "").slice(0, 80);
+  const viewKey = () => viewAt ? `${CS.ymd(viewAt)}T${CS.hm(viewAt)}` : "now";
+  const OLD_MS = window.CS_SOURCE ? 20 * 60000 : 3 * 60000;   // no good read for 3 minutes = warn, even if the last read never answered
+  const SIGNIN = "/cs/scheduler/";   // the page where the owner, the head and the scheduler sign in; same server, same cookie
+  async function pull() {
+    if (busy) { again = true; return; } busy = true;
+    const key = viewKey();
+    const ac = new AbortController(), kill = setTimeout(() => ac.abort(), 10000);   // a read that hangs gives up after 10 s
+    const u = new URLSearchParams(); if (KEY) u.set("k", KEY);
+    const atT = viewAt || (CS.fake ? CS.now() : null);   /* another day, or the test clock: the feed answers for that moment (engine 48+) */
+    if (atT) u.set("at", `${CS.ymd(atT)}T${CS.hm(atT)}`);
+    signin = false;
+    try {
+      const r = window.CS_SOURCE ? await window.CS_SOURCE(u) : await fetch("/api/cs/switchboard" + (u.toString() ? "?" + u : ""), { headers: tag ? { "if-none-match": tag } : {}, credentials: "same-origin", cache: "no-store", signal: ac.signal });
+      const sd = Date.parse(r.headers.get("date") || ""); if (sd) CS.setSkew(sd + 500 - Date.now());
+      if (r.status === 304) { lastOk = Date.now(); CS.live.error = null; }
+      else { signin = r.status === 401 && !KEY && !window.CS_SOURCE; const j = await r.json().catch(() => ({})); if (!r.ok || !j.ok) throw new Error(j.say || ("The roster answered " + r.status + "."));
+             tag = r.headers.get("etag"); CS.load(j); lastOk = window.CS_SOURCE ? j.asOf * 1000 : Date.now(); waiting = false; have = key; }
+    } catch (e) { CS.live.error = e.name === "AbortError" ? "The roster did not answer." : (e.message || "The roster could not be reached."); }
+    clearTimeout(kill); busy = false;
+    render();
+    if (again) { again = false; pull(); }
+  }
+  function liveBits(st) {
+    const w = document.getElementById("warn"), u = document.getElementById("upd"), L = CS.live;
+    if (!LIVE) return;
+    const since = lastOk ? CS.hm(CS.wall(lastOk)) : "the start";
+    if (!L.error && lastOk && Date.now() - lastOk > OLD_MS) L.error = "The roster has not answered for a few minutes.";
+    let msg = "", amber = false;
+    if (L.error) msg = `<b>Not updated since ${since}.</b> ${esc(L.error)} The names below may be out of date: confirm with the unit before paging.${signin ? ` <a href="${SIGNIN}" target="_blank" rel="noopener" style="color:inherit;font-weight:700">Sign in again</a>` : ""}`;
+    else if (L.stale) { amber = true; msg = `<b>Cardiology list last copied ${L.oncallAsOf ? CS.hm(L.oncallAsOf) + (CS.ymd(L.oncallAsOf) !== CS.ymd(CS.now()) ? " " + CS.dateLabel(L.oncallAsOf) : "") : "never"}.</b> Confirm the cardiologist with the cardiology roster. The CCA names are current.`; }
+    if (COPY) { amber = false; msg = `<b>TEST COPY: ${esc(COPY)}. Do not page from this screen.</b>` + (L.error ? " " + msg : ""); }
+    const lb = document.getElementById("lkbtn"); if (lb) lb.hidden = !!KEY || !!window.CS_SOURCE || !!L.error;   // only a signed-in scheduler, head or owner gets here without a link
+    w.innerHTML = msg; w.classList.toggle("on", !!msg); w.classList.toggle("amber", amber);
+    u.classList.toggle("bad", !!L.error);
+    u.textContent = L.error ? `Not updated since ${since} · retrying every minute` : `Live · roster as of ${lastOk ? CS.hm(CS.wall(lastOk)) : "—"}${window.CS_SOURCE ? "" : " · refreshes every minute and at each handover"}`;
+    document.getElementById("footnote").innerHTML = `Live from the roster in Working-Bolt${CS.CONFIG.revisedAt ? " · last roster change " + esc(CS.dateLabel(CS.CONFIG.revisedAt)) + " " + CS.hm(CS.CONFIG.revisedAt) : ""}${st.fake ? " · test clock" : ""}`;
+    const m = document.querySelector(".mock"); if (m) m.textContent = COPY ? "Test copy" : "Live roster";
+  }
+  function navBits(t) {
+    const s = CS.slot(t), vb = document.getElementById("viewing");
+    document.getElementById("vdate").value = CS.ymd(s.date);
+    document.getElementById("vnow").setAttribute("aria-pressed", !viewAt);
+    document.body.classList.toggle("viewday", !!viewAt);
+    document.querySelector("h1").textContent = viewAt ? "Critical Care Associate on call" : "Critical Care Associate on call now";
+    vb.classList.toggle("on", !!viewAt);
+    vb.innerHTML = viewAt ? `<span><b>Showing ${CS.dateLabel(s.date)}, not today.</b> 08:00 to 08:00 the next morning. Press Today for who is on call now.</span>` : "";
+  }
+  function render() {
+    if (viewAt && Date.now() - navAt > VIEW_IDLE) viewAt = null;   // a wall screen never stays on another day
+    const t = T(), st = CS.status(t), sh = st.shift;
+    applyTheme(); navBits(t);
+    if (LIVE && !waiting && have !== viewKey()) { document.getElementById("board").innerHTML = `<div class="wait">Reading ${viewAt ? CS.dateLabel(CS.slot(t).date) : "now"} from the roster…</div>`; return; }
+    if (waiting) {
+      if (signin) { if (!document.querySelector(".signin")) document.getElementById("board").innerHTML = `<div class="wait signin"><div><b>This computer has no switchboard link yet</b><p>With its own link this screen opens by itself, without signing in. The scheduler, the division head or the owner can make one: sign in, then come back to this screen.</p><a class="btn" href="${SIGNIN}" target="_blank" rel="noopener">Sign in</a></div></div>`; }
+      else document.getElementById("board").innerHTML = `<div class="wait">${CS.live.error ? esc(CS.live.error) + " Trying again every minute." : "Reading the roster…"}</div>`;
+      const m = document.querySelector(".mock"); if (m) m.textContent = signin ? "Not signed in" : "Live roster";
+      const u = document.getElementById("upd"); u.classList.toggle("bad", !!CS.live.error); u.textContent = signin ? "Not signed in" : CS.live.error ? "Not connected" : "Connecting…";
+      document.getElementById("footnote").textContent = "Live from the roster in Working-Bolt";
+      document.getElementById("clock").innerHTML = `<div><div class="clk">${st.clock}</div><div class="clk-d">${st.date}</div></div>`;
+      return;
+    }
+    if (viewAt) document.getElementById("clock").innerHTML = `<div><div class="clk">${CS.DOW[CS.slot(t).date.getDay()]} ${CS.slot(t).date.getDate()}</div><div class="clk-d">${CS.MON[CS.slot(t).date.getMonth()]} ${CS.slot(t).date.getFullYear()}</div></div>
+      <div class="pill view">ANOTHER DAY</div>`;
+    else document.getElementById("clock").innerHTML = `<div><div class="clk">${st.clock}</div><div class="clk-d">${st.date}</div></div>
+      <div class="pill ${sh}">${sh === "day" ? "DAY 08–17" : "NIGHT 17–08"}</div>
+      <div class="nxt">Next handover <b>${CS.hm(st.next)}</b><br>in <b>${st.nextIn}</b></div>${st.fake ? `<span class="fake">Test clock</span>` : ""}`;
+    const hits = answer(t), board = document.getElementById("board");
+    board.classList.toggle("searching", hits.length > 0);
+    const lit = h => new Set(hits.filter(x => x.h === h).map(x => x.ward));
+    board.innerHTML = CS.hospitals.map(h => { const cb = CS.codeBlue(h, t), L = lit(h); return `<div class="col"><div class="hh"><h2>${esc(h.name)}${h.switchboard ? `<span>switchboard ${esc(h.switchboard)}</span>` : ""}</h2>
+      <div class="cb"${cb.length ? "" : " hidden"}><span class="l">CODE BLUE</span>${viewAt ? [["day", "08–17"], ["night", "17–08"], ["always", "24 h"]].map(([w, hrs]) => { const g = cb.filter(x => x.role.codeBlue === w); return g.length ? `<span>${hrs} ${g.map(x => `<b>#${esc(x.pager)}</b>${esc(x.role.whole || x.role.short.replace("RGH ", ""))}`).join(" ")}</span>` : ""; }).join("") : cb.filter(x => x.active).map(x => `<span><b>#${esc(x.pager)}</b>${esc(CS.roleShort(x.role, sh))}</span>`).join("") + offCb(cb, sh)}</div></div>
+      <div class="stack" style="--n:${Math.max(...CS.hospitals.map(x => x.roles.length))}">${h.roles.map(r => (viewAt ? dayCard : card)(h, r, t, L)).join("")}</div></div>`; }).join("");
+    document.getElementById("upd").textContent = `Updated ${CS.hm(CS.now())} · refreshes every minute and at each handover`;
+    liveBits(st);
+  }
+
+  q.addEventListener("input", render);
+  /* the bottom day bar: last week to two months ahead (what a switchboard link may read) */
+  const today = () => CS.slot(CS.now()).date, lo = () => CS.addDays(today(), -7), hi = () => CS.addDays(today(), 62);
+  function go(d) {
+    d = CS.day0(d); if (d < lo()) d = lo(); if (d > hi()) d = hi();
+    viewAt = +d === +today() ? null : NOON(d);   // landing on today = the live screen
+    navAt = Date.now(); render(); if (LIVE) pull();
+  }
+  const vd = document.getElementById("vdate");
+  const setRange = () => { vd.min = CS.ymd(lo()); vd.max = CS.ymd(hi()); };
+  setRange();
+  document.querySelectorAll("#daynav [data-d]").forEach(b => b.addEventListener("click", () => go(CS.addDays(CS.slot(T()).date, +b.dataset.d))));
+  vd.addEventListener("change", () => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(vd.value); if (m) go(new Date(+m[1], +m[2] - 1, +m[3])); });
+  document.getElementById("vnow").addEventListener("click", () => { q.value = ""; viewAt = null; setRange(); render(); if (LIVE) pull(); });   // home screen: today, search cleared
+  document.addEventListener("keydown", e => {
+    if (document.querySelector("dialog[open]")) return;
+    if (e.key === "Escape") { q.value = ""; render(); q.focus(); return; }
+    if (document.activeElement !== q && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) q.focus();
+  });
+  if (LIVE) document.getElementById("printlink").href = "switchboard-print.html?" + (KEY ? "k=" + encodeURIComponent(KEY) : "live") + (COPY ? "&copy=" + encodeURIComponent(COPY) : "");
+  const tick = () => { render(); if (LIVE) pull(); };   // the clock and the handover move on even while a read is slow
+  render(); if (LIVE) pull();
+  const ms = 60000 - (CS.now() % 60000) + 200;
+  setTimeout(() => { tick(); setInterval(tick, 60000); }, ms);
+  const arm = () => { const b = CS.boundaries(CS.now())[0]; if (b) setTimeout(() => { tick(); arm(); }, Math.min(2147483000, b - CS.now() + 500)); };
+  arm();
+  const back = () => { if (LIVE && !document.hidden && CS.live.error) pull(); };   // back from signing in, or the PC woke up: read at once, don't wait for the minute
+  document.addEventListener("visibilitychange", back); window.addEventListener("focus", back);
+}
+</script>
+</body>
+</html>

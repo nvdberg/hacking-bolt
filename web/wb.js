@@ -21,6 +21,8 @@
   const RELAY = 'https://qbtnxkzpddexczhcvxre.supabase.co/functions/v1/lb-relay';
   const LBAPI = 'https://lbapi.lightning-bolt.com';
   const LITE = 'https://lblite.lightning-bolt.com';
+  // Switchboard: its own page (web/switchboard/), same sign-in. Same tab here so a sign-in kept for this tab only still counts; from Lightning Bolt's site it's another address.
+  const SWITCHBOARD = LB_HOST ? 'href="https://working-bolt.github.io/switchboard/" target="_blank" rel="noopener"' : `href="switchboard/${DEMO ? '?demo' : ''}"`;
 
   const UNITS = {
     MICU:  { short: 'MICU',         full: 'Medical ICU',                      color: '#41A00E' },
@@ -977,6 +979,7 @@ a{color:inherit;text-decoration:none}
 .nav .count{margin-left:auto;font-size:11.5px;font-weight:700;min-width:22px;text-align:center;padding:1px 7px;border-radius:99px;background:color-mix(in srgb,var(--avail) 18%,transparent);color:var(--avail)}
 .nav kbd{opacity:0;transition:opacity .15s;margin-left:auto;font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--faint);border:1px solid var(--line);border-radius:4px;padding:3px 5px}
 .nav .count+kbd{margin-left:6px}
+.navx{text-decoration:none}.navx svg:last-child{width:13px;height:13px;margin-left:auto;opacity:.6}
 .nav:hover kbd,.nav:focus-visible kbd{opacity:1}
 .sp{flex:1}
 .foot{display:flex;flex-direction:column;gap:10px;padding:12px 8px 0;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
@@ -1752,7 +1755,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
 @media (max-width:760px){
   .app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
   .side{order:2;flex-direction:row;padding:6px 8px calc(6px + env(safe-area-inset-bottom));border-right:0;border-top:1px solid var(--line);gap:0}
-  .brand,.foot,.sp,.nav kbd{display:none}
+  .brand,.foot,.sp,.nav kbd,.navx{display:none}
   .nav{flex-direction:column;gap:3px;font-size:10.5px;padding:6px 2px;justify-content:center;align-items:center}
   .nav .count{position:absolute;margin:0 0 0 26px;font-size:9.5px;padding:0 5px}
   .nav{position:relative}
@@ -1860,6 +1863,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
       <nav class="side" aria-label="Working-Bolt">
         <div class="brand">${ICON}<div><div class="word">Working<span>-</span>Bolt</div><small>${DEMO ? 'Sample data' : 'for the web'}</small></div></div>
         ${TABS.map(t => `<button class="nav" data-tab="${t.id}" ${S.tab === t.id ? 'aria-current="page"' : ''}>${t.icon}<span>${window.innerWidth <= 760 ? t.short : t.label}</span>${t.id === 'pool' && forMe ? `<span class="count" title="${forMe} you can take">${forMe}</span>` : ''}<kbd>${t.key}</kbd></button>`).join('')}
+        <a class="nav navx" ${SWITCHBOARD} title="Who is on call now at both hospitals, ward search and a printable month list">${STETH}<span>Switchboard</span>${I.ext}</a>
         <div class="sp"></div>
         <div class="foot">
           ${S.me ? `<div><div class="who">${esc(S.me)}</div></div>` : ''}
@@ -3248,6 +3252,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
     for (let d = a; d <= b; d = addDays(d, 1)) days.push(d);
     const by = groupByDay(), q = S.highlight.trim().toLowerCase();
     const tools = `<button class="chipbtn ${S.whoDocs ? 'primary' : ''}" data-act="whodocs" title="Show the intensivists and cardiologists on call, with their numbers (D)" aria-pressed="${S.whoDocs}">${STETH}On call</button>
+      <a class="chipbtn" ${SWITCHBOARD} title="Who is on call now, which wards they cover, and a printable month list">Switchboard ${I.ext}</a>
       <label class="search">${I.search}<input type="search" placeholder="Find a colleague" value="${esc(S.highlight)}" data-input="hl" aria-label="Find a colleague — highlights their shifts" title="Highlights their shifts (or click a name)"></label>
       <button class="chipbtn ghost" data-act="whoflip" title="Which way scrolling moves the days — click to flip" aria-pressed="${S.whoFlip}">Scroll ${S.whoFlip ? '⇠ drag' : '⇢ wheel'}</button>
       <button class="chipbtn" data-act="wprev" title="Back a week (←)">${I.back}</button>
@@ -4444,6 +4449,7 @@ input[type=date]{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);
       ['The board', 'Units down the side, days running sideways. Swipe sideways on the trackpad, turn the mouse wheel, swipe up/down, or grab and drag to move through the days (when the board doesn’t fit the window, up/down scrolls the page instead). Scroll ⇠ drag makes the days follow your fingers like dragging a page; ⇢ wheel flips it. Today and the arrows jump by week; the date box goes to any day.'],
       ['Find a colleague', 'Type a name (or press /) to highlight their shifts; click a name on the board to do the same.'],
       ['On call', 'On call (or D) adds each ICU’s intensivist with their number, who’s in CCU, and a row for tonight: the ICU intensivist on call (with 2nd call) and cardiology on call · STEMI. Unit desk and CCA call-room numbers sit in the unit labels.'],
+      ['Switchboard', 'Opens its own page: who is on call now at both hospitals, the wards each one covers, a ward search, other days, and a month list to print. Uses the same Lightning Bolt sign-in. Intensivist and cardiology names are copied in by hand, so confirm them.'],
       ['Hold your own shift', 'Press and hold (or right-click) one of your upcoming shifts → Find a swap or Give it away, for that exact shift.'],
       ['Buddy shifts', 'A new CCA learning the units shows under the unit they’re shadowing, with a dashed “buddy” tag. Buddy shifts aren’t worked shifts and can’t be swapped.'],
       ['Unit order', 'Settings → Who’s On order.'],

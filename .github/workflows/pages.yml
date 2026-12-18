@@ -31,6 +31,7 @@ jobs:
           cp web/index.html web/wb.js web/icon.png web/apple-touch-icon.png _site/
           [ -f web/sw.js ] && cp web/sw.js _site/ || true
           [ -f web/manifest.json ] && cp web/manifest.json _site/ || true
+          [ -d web/switchboard ] && cp -R web/switchboard _site/ || true
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

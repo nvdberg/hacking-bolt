@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>On call now · Working-Bolt</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Barlow:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#0f172a;--mute:#475569;--dim:#94a3b8;--line:#d3d9e3;--ice:#1B6FAE;--paper:#f8f9fb;--desk:#dfe4eb;--tool:#1e293b;--toolbg:#eef1f5}
+*{box-sizing:border-box;margin:0;padding:0;min-width:0}
+body{background:var(--desk);color:var(--ink);font-family:'Barlow',sans-serif;padding:16px 12px 40px;-webkit-print-color-adjust:exact;print-color-adjust:exact;transition:background-color .4s}
+/* tools */
+.tools{max-width:1400px;margin:0 auto 12px;display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--mute)}
+.tools .back{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:5px;border:1px solid var(--tool);background:var(--toolbg);color:var(--tool);font:600 15px 'Barlow',sans-serif;text-decoration:none;margin-right:8px}
+.tools .back:hover{background:var(--tool);color:var(--toolbg)}
+.tools button{font:600 14px 'Barlow',sans-serif;background:var(--tool);color:var(--toolbg);border:1px solid var(--tool);border-radius:5px;padding:0 15px;cursor:pointer;min-height:44px}
+.tools button.alt{background:var(--toolbg);color:var(--tool)}
+.tools button.alt:hover{background:var(--tool);color:var(--toolbg)}
+.theme{display:inline-flex;border:1px solid var(--mute);border-radius:5px;overflow:hidden;margin-left:auto}
+.tools .theme button{font:600 11px 'IBM Plex Mono',monospace;letter-spacing:1px;text-transform:uppercase;color:var(--mute);background:none;border:0;border-radius:0;padding:0 9px;min-height:40px}
+.tools .theme button+button{border-left:1px solid var(--mute)}
+.tools .theme button[aria-pressed=true]{color:var(--tool);box-shadow:inset 0 -2px 0 #c99a2e}
+/* month: quick buttons + mini calendar */
+.months{max-width:1400px;margin:0 auto 14px;display:flex;gap:8px 10px;align-items:stretch;flex-wrap:wrap}
+.months .mq{font:600 14px 'Barlow',sans-serif;min-height:44px;padding:0 15px;border-radius:5px;border:1px solid var(--tool);background:var(--toolbg);color:var(--tool);cursor:pointer}
+.months .mq[aria-pressed=true]{background:var(--tool);color:var(--toolbg)}
+.cal{display:flex;gap:6px;flex-wrap:wrap;margin-left:6px}
+.cal button{display:grid;grid-template-columns:auto auto;grid-template-rows:auto auto;column-gap:9px;align-items:center;justify-items:start;min-height:44px;padding:4px 10px;border-radius:5px;border:1px solid color-mix(in srgb,var(--mute) 45%,transparent);background:var(--toolbg);color:var(--tool);cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.cal button b{font:700 15px 'Barlow Condensed',sans-serif;letter-spacing:.5px;text-transform:uppercase;grid-column:1}
+.cal button small{font:500 11px 'IBM Plex Mono',monospace;color:var(--mute);grid-column:1}
+.cal button .mm{grid-column:2;grid-row:1/3;display:grid;grid-template-columns:repeat(7,4px);gap:1.5px}
+.cal button .mm i{width:4px;height:4px;border-radius:1px}
+.cal button .mm i.d{background:color-mix(in srgb,var(--mute) 45%,transparent)}
+.cal button .mm i.t{background:#c99a2e}
+.cal button.now small::after{content:" · now";color:#c99a2e}
+.cal button[aria-pressed=true]{border-color:var(--tool);box-shadow:inset 0 -2px 0 #c99a2e}
+.livemsg{max-width:1400px;margin:40px auto;text-align:center;font-size:19px;color:var(--mute)}
+.livemsg .btn{display:inline-block;padding:12px 34px;border:1px solid var(--ink);border-radius:5px;background:var(--card,#fff);color:var(--ink);font-weight:600;text-decoration:none}
+@media print{.livemsg{display:none}}
+/* the two A4 sheets, side by side when there is room */
+.sheets{display:flex;flex-wrap:wrap;gap:20px;justify-content:center;align-items:flex-start}
+.page{width:210mm;min-height:297mm;background:var(--paper);border:1px solid #bfc7d2;padding:9mm 9mm 7mm;display:flex;flex-direction:column;transition:filter .4s,background-color .4s}
+.tag{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:var(--mute);text-align:center;margin-bottom:5px}
+.hd{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;border-bottom:1.5px solid var(--ink);padding-bottom:5px;margin-bottom:7px}
+.brand{font-family:'IBM Plex Mono',monospace;font-size:9.5px;letter-spacing:1.8px;text-transform:uppercase;color:var(--mute)}
+.brand b{color:var(--ink)}
+.brand .mock{color:#8a6a1f;background:#f4ecd6;border:1px solid #e0cb98;border-radius:3px;padding:0 5px;margin-left:5px}
+h1{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:23px;line-height:1.05}
+h1 span{font-weight:700;color:var(--mute);font-size:17px;white-space:nowrap}
+.meta{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--mute);text-align:right;line-height:1.55;white-space:nowrap}
+.meta .rev{display:inline-block;border:1px solid var(--ink);color:var(--ink);font-weight:700;padding:0 7px;border-radius:3px;font-size:11px}
+.meta .sb{color:var(--ink);font-weight:600}
+/* who covers what: right under the header, bigger */
+.cover{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 8px;margin-bottom:7px}
+.cv{--c:#64748b;--k:#334155;border:1px solid var(--line);border-left:4px solid var(--c);border-radius:3px;padding:4px 8px 5px;background:color-mix(in srgb,var(--c) 6%,var(--paper))}
+.cv .t{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.cv .t b{font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:16.5px;color:var(--k);text-transform:uppercase;letter-spacing:.3px}
+.cv .t code{font-family:'IBM Plex Mono',monospace;font-weight:700;font-size:13.5px;white-space:nowrap}
+.cv .ln{display:grid;grid-template-columns:118px minmax(0,1fr);gap:0 8px;align-items:start;font-size:13.5px;line-height:1.3;margin-top:3px}
+.cv .ln .tm{display:inline-flex;align-items:center;gap:5px;font-family:'IBM Plex Mono',monospace;font-weight:700;font-size:11.5px;white-space:nowrap;border-radius:3px;padding:1px 6px;border:1px solid}
+.cv .ln .tm svg{width:12px;height:12px;flex:none}
+.cv .ln .tm.d{background:#f6ebcb;border-color:#dcc48a;color:#5f4810}
+.cv .ln .tm.n{background:#dfe6f2;border-color:#aebbd2;color:#24324d}
+html.dark .cv .ln .tm.d{background:rgba(255,214,10,.13);border-color:rgba(255,214,10,.4);color:#ffd60a}
+html.dark .cv .ln .tm.n{background:rgba(100,168,255,.13);border-color:rgba(100,168,255,.4);color:#9cc4ff}
+.cv .ln em{font-style:normal;font-weight:600;color:var(--ink)}
+.cv .ln.off em{font-weight:500;color:var(--mute)}
+.cv .x{font-size:11.5px;color:#26334a;margin-top:3px;display:flex;gap:2px 12px;flex-wrap:wrap}
+.cv .x b{font-family:'IBM Plex Mono',monospace;font-weight:700}
+.cv .x .cbl{color:#1554c0;font-weight:600}.cv .x .cbl b{color:#1554c0}
+.cv .x i{color:#7d5f1c}
+.rules{font-size:11px;color:var(--mute);margin-bottom:5px;line-height:1.35}
+.rules b{color:var(--ink)}
+/* the month */
+table{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}
+th,td{border:1px solid var(--line);padding:1.5px 5px;text-align:left;vertical-align:top;line-height:1.22}
+thead th{--c:#64748b;--k:#334155;border-top:3px solid var(--c);background:color-mix(in srgb,var(--c) 8%,var(--paper));font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:13.5px;color:var(--k);text-transform:uppercase;letter-spacing:.3px;padding:3px 5px}
+thead th.dh{width:58px;color:var(--mute);border-top-color:var(--ink);background:color-mix(in srgb,#64748b 6%,var(--paper))}
+td.dt{font-family:'IBM Plex Mono',monospace;font-size:11px;white-space:nowrap}
+/* a month with many split shifts tightens step by step so all 31 days stay on the A4 sheet (review 17 Dec: rows were cut off) */
+.page.t1 td{padding:0 4px;line-height:1.1}.page.t1 .rules{margin-bottom:3px}
+.page.t2 table{font-size:11px}.page.t2 td.dt{font-size:10px}.page.t2 .cover{gap:4px}
+.page.t3 table{font-size:10px}.page.t3 td.c i{font-size:8px}.page.t3 .cv{padding-top:3px;padding-bottom:3px}
+td.c i{font-style:normal;font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--mute);margin-right:3px}
+tr.we td{background:color-mix(in srgb,#64748b 6%,var(--paper))}
+tr.today td{box-shadow:inset 0 1px 0 #c99a2e,inset 0 -1px 0 #c99a2e}
+tr.today td.dt{font-weight:700;background:#f4ecd6}
+.fn{margin-top:auto;padding-top:5px;font-size:9.5px;color:var(--mute);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+noscript div{max-width:900px;margin:0 auto 10px;background:#f4ecd6;border:1px solid #e0cb98;color:#8a6a1f;padding:12px;border-radius:4px}
+/* Night (same switch as the on-call screen): dark desk, the paper dimmed like a sheet under a desk lamp */
+html.dark{color-scheme:dark;--desk:#000;--paper:#1c1c1e;--ink:#fff;--mute:#98989f;--line:#38383a;--tool:#fff;--toolbg:#1c1c1e}
+html.dark .tag{color:#98989f}
+html.dark .cv .t b,html.dark thead th{color:color-mix(in srgb,var(--c) 55%,#fff)}
+html.dark thead th.dh{color:#98989f}
+html.dark .cv .x{color:#ebebf0}html.dark .cv .x .cbl,html.dark .cv .x .cbl b{color:#64a8ff}html.dark .cv .x i{color:#ffd60a}
+html.dark tr.today td.dt{background:rgba(255,214,10,.14)}html.dark .brand .mock{background:rgba(255,214,10,.12);border-color:rgba(255,214,10,.35);color:#ffd60a}
+html.dark .meta .rev{border-color:#fff}
+html.dark .page{border-color:#38383a}
+@page{size:A4 portrait;margin:0}
+@media print{
+  html.dark .cv .ln .tm.d{background:#f6ebcb;border-color:#dcc48a;color:#5f4810}html.dark .cv .ln .tm.n{background:#dfe6f2;border-color:#aebbd2;color:#24324d}
+  :root,html.dark{--paper:#fff;--ink:#0f172a;--mute:#475569;--line:#d3d9e3}
+  html.dark .cv .t b,html.dark thead th{color:var(--k)}html.dark thead th.dh{color:var(--mute)}html.dark .cv .x{color:#26334a}html.dark .cv .x .cbl,html.dark .cv .x .cbl b{color:#1554c0}html.dark .cv .x i{color:#7d5f1c}html.dark .brand .mock{background:#f4ecd6;border-color:#e0cb98;color:#8a6a1f}html.dark .meta .rev{border-color:var(--ink)}
+  body{background:#fff;padding:0}
+  .tools,.months,noscript,.tag{display:none}
+  .cv{background:#fff!important}
+  thead th{background:#f3f4f6!important}
+  tr.we td{background:#f7f7f8!important}
+  .sheets{display:block}
+  .page{width:210mm;height:297mm;min-height:0;border:0;filter:none!important;margin:0;page-break-after:always;break-after:page;overflow:hidden}
+  .page.spill{height:auto;overflow:visible}   /* still too long at the tightest step: run onto a second page rather than drop days */
+  .sheets>div:last-child .page{page-break-after:auto;break-after:auto}
+  body.only-RGH .sheets>div:not(.s-RGH),body.only-PH .sheets>div:not(.s-PH){display:none}
+  tr.today td{box-shadow:none}
+  tr.today td.dt,html.dark tr.today td.dt{background:none;font-weight:400}
+}
+@media screen and (max-width:860px){.hd{flex-wrap:wrap}.page{width:100%;min-height:0;padding:14px}.cover{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<noscript><div>These sheets are built from the roster by JavaScript. Open them from the Working-Bolt artifact link in a browser.</div></noscript>
+<div class="tools"><a class="back" href="switchboard.html" onclick="if(window.opener){window.close();return false}">← Back to the on-call screen</a>
+  <button type="button" data-p="all">Print both sheets</button><button type="button" class="alt" data-p="RGH">Print Regina General</button><button type="button" class="alt" data-p="PH">Print Pasqua</button>
+  <span id="prhint">A4, one sheet per hospital; always prints on white.</span>
+  <div class="theme" role="group" aria-label="Screen brightness"><button type="button" data-t="auto" title="Follows the computer's Light / Dark setting, like Apple apps">Auto</button><button type="button" data-t="day">Day</button><button type="button" data-t="night">Night</button></div></div>
+<div class="months" id="mpick"></div>
+<div class="sheets" id="sheets"></div>
+<script>/* ===== Working-Bolt · switchboard CONFIG =====================================
+   MOCK-UP for discussion. Every doctor name is FICTIONAL. Nothing here is
+   connected to any real system.
+
+   This CONFIG is the reusable framework: another group, hospital or unit only
+   swaps this object (hospitals -> roles -> wards, the doctors list and the
+   roster); every page reads everything from it and nothing is hard-coded in
+   the pages. Pagers belong to the ROLE and never change; the person changes
+   daily, so the roster only says which doctor holds which role on which date.
+
+   roster["YYYY-MM-DD"][roleId] = { day: docId, night: docId }
+     night may also be a split: [{from:"17:00",to:"21:00",doc}, {from:"21:00",to:"08:00",doc}]
+     a day-only role has no night.
+   Here the roster is GENERATED (fictional, relative to today) so the mock-up
+   always looks live; in production it would come from the published schedule.
+   ========================================================================= */
+/* Unit colours = the Working-Bolt / Working-Bolt apps' hues, slightly matte (owner, 16 Dec: same scheme, a little less gloss, not greyed out; app values #ED8207 #3A70EE #41A00E #BF3654 #0A7B71 #14C28B): SICU blue, MICU green, CCU rose-red, Pasqua ICU teal-green, RGH Rapid orange, Pasqua Rapid / MSU green. */
+const CONFIG = {
+  group: "Critical Care Associates (CCA) · Regina",
+  brand: "Working-Bolt",
+  fictionalNames: true,
+  shifts: { day: "08:00", night: "17:00" },        // DAY 08:00–17:00, NIGHT 17:00–08:00
+  hospitals: [
+    {
+      id: "RGH", name: "Regina General", short: "RGH",
+      aliases: { "1D": ["Psych", "Psychiatry"], "ST": ["Surgical telemetry", "Telemetry"], "OR & Recovery": ["OR", "Recovery", "PACU"] },   // owner, 15 Dec: 1D = psych, ST = surgical telemetry; 16 Dec: OR & Recovery night = SICU (pin: owner verifies at the hospital); Short Stay settled 16 Dec, see Pasqua
+      wards: ["SICU","MICU","CCU","1A","1D","2A","2B","2C","2D","3E","3F","4B","4F","5A","5E","5F","6A","6F","ST","ER","CSU","MDRU","OR & Recovery"],
+      roles: [
+        { id: "RGH-RAPID", name: "Rapid Response", short: "RGH Rapid", colour: "#dd7d18", ink: "#a85a04",
+          codeBlue: "day", dayOnly: true,
+          dayLabel: "All wards, ER, CSU, MDRU, OR & Recovery, code blues",
+          offNote: "Day only. After 17:00 code blues go to the SICU, MICU and CCU CCAs; each takes its night wards.",
+          dayWards: ["1A","1D","2A","2B","2C","2D","3E","3F","4B","4F","5A","5E","5F","6A","6F","ST","ER","CSU","MDRU","OR & Recovery"],
+          nightWards: [] },
+        { id: "SICU", name: "SICU CCA", short: "SICU", colour: "#426fdc", ink: "#2350b8",
+          codeBlue: "night", homeUnit: "SICU",
+          oncall: { label: "Intensivist on call", dial: "4268" },   // owner, 16 Dec: speed dials
+          dayWards: ["SICU"], nightWards: ["SICU","2A","4B","5F","6A","ST","OR & Recovery"] },
+        { id: "MICU", name: "MICU CCA", short: "MICU", colour: "#4a9524", ink: "#2c6e09",
+          codeBlue: "night", homeUnit: "MICU",
+          oncall: { label: "Intensivist on call", dial: "4265" },
+          dayWards: ["MICU"], nightWards: ["MICU","1A","2B","2C","2D","3E","5A","5E","4F"] },
+        { id: "CCU", name: "CCU CCA", short: "CCU", colour: "#b44059", ink: "#962a42",
+          codeBlue: "night", homeUnit: "CCU",
+          oncall: { label: "Cardiology on call", note: "confirm with the cardiology roster", rosterUrl: "", cardiology: true },   // owner, 16 Dec ~22:20: cardiologists' numbers may show (from our feed) with fine print linking to the cardiology roster; rosterUrl = that roster's address (asked, not known yet: plain text until set)
+            // owner, 16 Dec: each cardiologist has their own number; read from the cardiology on-call schedule. Not our roster, so switchboard confirms it (owner, 16 Dec 21:1x)
+          dayWards: ["CCU"], nightWards: ["CCU","1D","3F","6F","ER","CSU","MDRU"] }
+      ]
+    },
+    {
+      id: "PH", name: "Pasqua", short: "PH",
+      aliases: { "PICUSU": ["PISU", "PSU"] },   // owner, 16 Dec: PICUSU (was written PISU here); by day Pasqua Rapid covers PICUSU and Short Stay, from 17:00 the PHICU CCA
+      wards: ["PHICU","PICUSU","MSU","2CSU","2CCU","3B","3D","4A","4B","4C","4D","5D","ABCC","ER","OR","Recovery","Short Stay"],
+      roles: [
+        { id: "PHICU", name: "PHICU CCA", short: "PHICU", colour: "#1a766d", ink: "#075f57",
+          codeBlue: "always", homeUnit: "PHICU",
+          oncall: { label: "Intensivist on call", dial: "4249" },
+          dayWards: ["PHICU"], nightWards: ["PHICU","PICUSU","ER","4D","5D","4C","OR","Recovery","Short Stay"] },
+        { id: "PH-RAPID", name: "Pasqua Rapid Response", nightName: "Pasqua MSU", whole: "Pasqua Rapid/MSU", short: "Pasqua Rapid", nightShort: "Pasqua MSU",   // owner, 17 Dec: parts and whole day
+          colour: "#2ab186", ink: "#0b7f5a",
+          codeBlueLabel: "Pasqua Rapid Response (day) · Pasqua MSU (night)", codeBlue: "always",
+          dayWards: ["PICUSU","Short Stay","MSU","3D","4A","4B","ABCC","2CSU","2CCU","ER","3B","4C","4D","5D","OR","Recovery"],
+          nightWards: ["MSU","3D","4A","4B","2CSU","2CCU","ABCC","3B"] }
+      ]
+    }
+  ],
+  // FICTIONAL names, invented for this mock-up.
+  doctors: {
+    d01:"Dr Ava Lindqvist", d02:"Dr Theo Brannock", d03:"Dr Nora Quillfeather", d04:"Dr Felix Ambervale",
+    d05:"Dr Iris Calderwood", d06:"Dr Owen Thistlewood", d07:"Dr Maya Ferncastle", d08:"Dr Jonah Pellworth",
+    d09:"Dr Lena Morrowby", d10:"Dr Silas Wrenfield", d11:"Dr Clara Dunmere", d12:"Dr Rafi Oakhurst",
+    d13:"Dr Hana Brightwater", d14:"Dr Elliot Stonemoor", d15:"Dr Priya Larkspur", d16:"Dr Mateo Ashgrove",
+    d17:"Dr Greta Hollowell", d18:"Dr Samir Kettleby", d19:"Dr Ingrid Fairholm", d20:"Dr Leo Marbleton",
+    d21:"Dr Zara Wintermere", d22:"Dr Tomas Reedsworth", d23:"Dr Mina Cloudsley", d24:"Dr Arlo Penhallow",
+    d25:"Dr Esme Rowanwood", d26:"Dr Kai Saltmarsh", d27:"Dr Ruth Emberley", d28:"Dr Nico Fallowfield",
+    d29:"Dr Juno Harrowgate", d30:"Dr Basil Inkwater"
+  },
+  holidays: { "12-25": "Christmas Day", "01-01": "New Year's Day" },   // stat holidays shown on the exceptions line (sample)
+  /* Cardiology on-call schedule (shape of the RGH cardiology PDF; FICTIONAL names, 555 numbers = not real):
+     CCU by the week (Mon-Sun), consults 08:00-17:00 on weekdays, on call every night (one person Fri-Sun),
+     STEMI / interventional daily. In production names + numbers come from the imported schedule. */
+  cardiologists: [],
+  roster: {},
+  revisedAt: null
+};
+
+/* ===== Engine: clock, who is on, who covers a ward, search =============== */
+const CS = (() => {
+  const pad = n => String(n).padStart(2, "0");
+  const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const day0 = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+  const at = (d, hhmm) => { const [h, m] = hhmm.split(":").map(Number); const x = new Date(d); x.setHours(h, m, 0, 0); return x; };
+  const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const MONTH = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  const dateLabel = d => `${DOW[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}`;
+
+  /* Clock. Test clock: ?t=2026-12-16T18:30 or #t-2026-12-16-1830 (the hash form
+     works inside the claude.ai viewer, which drops query strings). The fake
+     clock keeps ticking from that moment so the 08:00 / 17:00 switch can be watched. */
+  function parseFake() {
+    let s = null;
+    try { s = new URLSearchParams(location.search).get("t"); } catch (e) {}
+    const h = (location.hash || "").match(/^#t-(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})$/);
+    if (!s && h) s = `${h[1]}-${h[2]}-${h[3]}T${h[4]}:${h[5]}`;
+    if (!s) return null;
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2}))?/);
+    return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 12), +(m[5] || 0)) : null;
+  }
+  /* Deep link for A: ?h=PH&q=4B (or #q-4B / #h-PH-q-4B in the claude.ai viewer). */
+  function linkParams() {
+    const o = {};
+    try { const u = new URLSearchParams(location.search); if (u.get("h")) o.h = u.get("h"); if (u.get("q")) o.q = u.get("q"); ["f", "mode"].forEach(k => { if (u.get(k)) o[k] = u.get(k); }); } catch (e) {}
+    const m = (location.hash || "").match(/(?:h-([A-Z]+))?-?(?:q-([^&]+))?$/i);
+    if (m && /#.*(h-|q-)/.test(location.hash)) { if (m[1]) o.h = m[1].toUpperCase(); if (m[2]) o.q = decodeURIComponent(m[2]); }
+    return o;
+  }
+  const link = linkParams();
+  const fake = parseFake();
+  const offset = fake ? fake - Date.now() : 0;
+  /* Hospital time, whatever the computer's time zone (review 17 Dec): Regina = UTC-6 all year (no daylight saving).
+     wall(ms) gives a Date whose local fields are Regina's clock. In live mode the server's clock corrects a computer
+     that runs a few minutes off (setSkew from the feed's Date header). The test clock keeps its own fields. */
+  const TZ_HOURS = -6;
+  let skew = 0;
+  const wall = ms => { const r = new Date(ms + TZ_HOURS * 3600e3); return new Date(r.getUTCFullYear(), r.getUTCMonth(), r.getUTCDate(), r.getUTCHours(), r.getUTCMinutes(), r.getUTCSeconds(), r.getUTCMilliseconds()); };
+  const setSkew = ms => { skew = Number.isFinite(ms) && Math.abs(ms) < 12 * 3600e3 ? ms : 0; };
+  const now = () => fake ? new Date(Date.now() + offset) : wall(Date.now() + skew);
+  window.addEventListener("hashchange", () => { if (/^#t-/.test(location.hash) || fake) location.reload(); });
+
+  const hospitals = CONFIG.hospitals;
+  hospitals.forEach(h => h.roles.forEach(r => (r.hospital = h)));
+  const roles = hospitals.flatMap(h => h.roles);
+  const hosp = id => hospitals.find(h => h.id === id);
+  const doc = id => CONFIG.doctors[id] || "—";
+
+  /* Fictional roster, generated relative to "today" (the test clock counts),
+     so the samples always look live. 24 h on, then not the next day. */
+  function buildRoster(today) {
+    let seed = (today.getFullYear() * 100 + today.getMonth()) >>> 0;
+    const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+    const ids = Object.keys(CONFIG.doctors);
+    const start = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+    const end = new Date(today.getFullYear(), today.getMonth() + 5, 0);   // this month + 4 ahead (owner: >= 4 months published)
+    const tKey = ymd(today), t1Key = ymd(addDays(today, 1));
+    let prev = new Set();
+    for (let d = new Date(start); d <= end; d = addDays(d, 1)) {
+      const pool = ids.filter(i => !prev.has(i));
+      for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+      const entry = {}, used = new Set();
+      roles.forEach((r, i) => { const p = pool[i]; used.add(p); entry[r.id] = r.dayOnly ? { day: p } : { day: p, night: p }; });
+      const key = ymd(d);
+      if (key === tKey) {           // sample: today's MICU night is split 17:00–21:00 / 21:00–08:00
+        const late = pool[roles.length]; used.add(late);
+        entry.MICU.night = [{ from: "17:00", to: "21:00", doc: entry.MICU.day }, { from: "21:00", to: "08:00", doc: late }];
+      }
+      if (key === t1Key) {          // sample: tomorrow CCU day and night are different doctors
+        const n = pool[roles.length]; used.add(n); entry.CCU.night = n;
+      }
+      CONFIG.roster[key] = entry; prev = used;
+    }
+    CONFIG.revisedAt = at(addDays(today, -2), "14:20");
+  }
+  buildRoster(day0(new Date(+now() - 8 * 3600e3)));   // anchor on the roster day now on duty (before 08:00 = yesterday)
+
+  /* Which roster date + shift a moment belongs to. */
+  function slot(t) {
+    const D = CONFIG.shifts.day, N = CONFIG.shifts.night, c = hm(t);
+    if (c >= D && c < N) return { date: day0(t), shift: "day", from: at(t, D), to: at(t, N) };
+    if (c >= N) return { date: day0(t), shift: "night", from: at(t, N), to: at(addDays(t, 1), D) };
+    return { date: day0(addDays(t, -1)), shift: "night", from: at(addDays(t, -1), N), to: at(t, D) };
+  }
+  const segTime = (s, hhmm) => { let x = at(s.date, hhmm); if (s.shift === "night" && hhmm < CONFIG.shifts.night) x = addDays(x, 1); return x; };
+
+  /* Who holds a role at moment t: {doc, from, to, shift, split, segs} or null. */
+  function onDuty(role, t) {
+    const s = slot(t), e = (CONFIG.roster[ymd(s.date)] || {})[role.id];
+    const v = e && e[s.shift];
+    if (!v) return null;
+    if (typeof v === "string") return { doc: v, from: s.from, to: s.to, shift: s.shift, date: s.date };
+    for (const g of v) {
+      const f = segTime(s, g.from), to = segTime(s, g.to);
+      if (t >= f && t < to) return { doc: g.doc, from: f, to, shift: s.shift, date: s.date, split: true, segs: v };
+    }
+    return null;
+  }
+  const roleName = (r, shift) => (shift === "night" && r.nightName) ? r.nightName : r.name;
+  const roleShort = (r, shift) => (shift === "night" && r.nightShort) ? r.nightShort : r.short;
+  const wardsOf = (r, shift) => shift === "night" ? r.nightWards : r.dayWards;
+
+  /* Who covers a ward at moment t: {role, duty} ; null = not on any list. */
+  function coverage(h, ward, t) {
+    const s = slot(t).shift;
+    for (const r of h.roles) {
+      if (r.homeUnit === ward || wardsOf(r, s).includes(ward)) {
+        if (r.dayOnly && s === "night") continue;
+        return { role: r, duty: onDuty(r, t) };
+      }
+    }
+    return null;
+  }
+
+  /* Upcoming handover moments (08:00, 17:00 and split times), sorted. */
+  function boundaries(t, days = 3) {
+    const out = [], base = day0(addDays(t, -1));
+    for (let i = 0; i <= days; i++) {
+      const d = addDays(base, i);
+      [CONFIG.shifts.day, CONFIG.shifts.night].forEach(x => out.push(at(d, x)));
+      const e = CONFIG.roster[ymd(d)] || {};
+      Object.values(e).forEach(v => ["day", "night"].forEach(sh => Array.isArray(v[sh]) && v[sh].forEach(g => out.push(segTime({ date: d, shift: sh }, g.from)))));   // split day (late start / early finish) and split night
+    }
+    return out.filter(x => x > t).sort((a, b) => a - b).filter((x, i, a) => i === 0 || +x !== +a[i - 1]);
+  }
+  const nextHandover = t => boundaries(t).find(x => hm(x) === CONFIG.shifts.day || hm(x) === CONFIG.shifts.night);
+  const covKey = c => c ? roleName(c.role, c.duty ? c.duty.shift : "") + "|" + (c.duty ? c.duty.doc : "") : "none";
+  function nextChange(h, ward, t) {
+    const cur = covKey(coverage(h, ward, t));
+    for (const b of boundaries(t)) { const c = coverage(h, ward, b); if (covKey(c) !== cur) return { at: b, cov: c }; }
+    return null;
+  }
+  /* For a role: when does the PERSON change (a doctor holding day and night
+     keeps it to 08:00), and who is the next person.  {until, at, duty} */
+  /* Until when the person on a role now stays on it, also when nobody follows them (or no later day is loaded): never just "17:00" for a 24 h call (Working-Bolt chat, 17 Dec). */
+  function dutyUntil(r, t) {
+    const d = onDuty(r, t); if (!d) return null;
+    let to = d.to;
+    for (const b of boundaries(t)) { if (b < to) continue; const x = onDuty(r, b); if (!x || x.doc !== d.doc || +b !== +to) break; to = x.to; }
+    return to;
+  }
+  function nextOnRole(r, t) {
+    const d = onDuty(r, t), bs = boundaries(t);
+    let i = 0;
+    if (d) { while (i < bs.length) { const x = onDuty(r, bs[i]); if (!x || x.doc !== d.doc) break; i++; } }
+    const until = d ? bs[i] : null;
+    for (; i < bs.length; i++) { const x = onDuty(r, bs[i]); if (x && (!d || x.doc !== d.doc)) return { until, at: bs[i], duty: x }; }
+    return null;
+  }
+  /* Same person, new role name at 17:00 (Pasqua Rapid -> MSU CCA). */
+  const renameNote = (r, d) => d && d.shift === "day" && r.nightName ? ` · same doctor becomes ${r.nightName} at ${CONFIG.shifts.night}` : "";
+  function inText(ms) {
+    const m = Math.max(0, Math.round(ms / 60000)), h = Math.floor(m / 60), r = m % 60;
+    return h ? `${h} h ${pad(r)} min` : `${r} min`;
+  }
+  function status(t) {
+    const s = slot(t), next = nextHandover(t);
+    return { shift: s.shift, label: s.shift === "day" ? "DAY 08:00–17:00" : "NIGHT 17:00–08:00",
+             next, nextIn: inText(next - t), clock: hm(t), date: dateLabel(t), fake: !!fake };
+  }
+  /* Active code-blue pagers for a hospital now. */
+  function codeBlue(h, t) {
+    const s = slot(t).shift;
+    return h.roles.filter(r => r.codeBluePager).map(r => {
+      const active = r.codeBlue === "always" || r.codeBlue === s;
+      return { role: r, pager: r.codeBluePager, label: r.codeBlueLabel || roleShort(r, s), active, duty: active ? onDuty(r, t) : null,
+               when: r.codeBlue === "day" ? "08:00–17:00" : r.codeBlue === "night" ? "17:00–08:00" : "24 h" };
+    });
+  }
+
+  /* Search: ward / unit names, per hospital. Exact first, then starts-with. */
+  const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+  function searchWards(q, h) {
+    const n = norm(q); if (!n) return [];
+    const list = h ? [h] : hospitals, exact = [], pre = [], part = [];
+    list.forEach(H => H.wards.forEach(w => {
+      const keys = [w].concat((H.aliases && H.aliases[w]) || []).map(norm);
+      if (keys.some(k => k === n)) exact.push({ h: H, ward: w });
+      else if (keys.some(k => k.startsWith(n))) pre.push({ h: H, ward: w });
+      else if (n.length > 1 && keys.some(k => k.includes(n))) part.push({ h: H, ward: w });
+    }));
+    return exact.concat(pre, part);
+  }
+  function searchDoctors(q, t) {
+    const n = norm(q); if (n.length < 3) return [];
+    return Object.entries(CONFIG.doctors).filter(([id, nm]) => norm(nm.replace(/^Dr /, "")).includes(n))
+      .map(([id, nm]) => ({ id, name: nm, roles: roles.filter(r => { const d = onDuty(r, t); return d && d.doc === id; }) }));
+  }
+
+  /* Live (engine 47): replace the invented roster with GET /api/cs/switchboard. The feed sends the CONFIG
+     (hospitals, roles, pagers, wards), who holds each role from yesterday to the day after tomorrow (after swaps,
+     covers and splits), the cardiologists on call and the stat holidays. Names are the ids here. */
+  const live = { on: false, at: null, stale: false, error: null, oncallAsOf: null, cardiology: [], holidays: [], intensivists: [], covers: null };
+  const hhmm = s => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || "")); return m ? pad(+m[1]) + ":" + m[2] : s; };   // "8:00" → "08:00" (times are compared as text)
+  const colour = (c, dflt) => /^#[0-9a-f]{3,8}$/i.test(String(c || "")) ? c : dflt;   // only plain colours go into style attributes
+  /* Owner's names (17 Dec) win over the feed's: engine 56 still sends "Rapid Response CCA" / "MSU CCA". */
+  const OWN_NAMES = {}; hospitals.forEach(h => h.roles.forEach(r => { if (r.whole) OWN_NAMES[r.id] = { name: r.name, nightName: r.nightName, whole: r.whole, short: r.short, nightShort: r.nightShort, codeBlueLabel: r.codeBlueLabel }; }));
+  function load(j) {
+    j.hospitals.forEach(h => { h.id = String(h.id).replace(/[^\w-]/g, ""); h.roles.forEach(r => { r.hospital = h; r.colour = colour(r.colour, "#7a869b"); r.ink = colour(r.ink, "#3b4558"); Object.assign(r, OWN_NAMES[r.id]); }); });
+    hospitals.splice(0, hospitals.length, ...j.hospitals);
+    roles.splice(0, roles.length, ...hospitals.flatMap(h => h.roles));
+    if (j.shifts) CONFIG.shifts = { ...j.shifts, day: hhmm(j.shifts.day), night: hhmm(j.shifts.night) };
+    const docs = {}, roster = {}, segs = {};
+    j.duty.forEach(x => { x.from = hhmm(x.from); x.to = hhmm(x.to); docs[x.name] = x.name; const k = x.date + "|" + x.roleId + "|" + x.shift; (segs[k] = segs[k] || []).push(x); });
+    Object.values(segs).forEach(a => {
+      const x = a[0], whole = a.length === 1 && x.from === (x.shift === "day" ? CONFIG.shifts.day : CONFIG.shifts.night) && x.to === (x.shift === "day" ? CONFIG.shifts.night : CONFIG.shifts.day);
+      const e = (roster[x.date] = roster[x.date] || {}), r = (e[x.roleId] = e[x.roleId] || {});
+      r[x.shift] = whole ? x.name : a.map(y => ({ from: y.from, to: y.to, doc: y.name }));
+    });
+    CONFIG.doctors = docs; CONFIG.roster = roster;
+    CONFIG.revisedAt = j.revisedAt ? wall(j.revisedAt * 1000) : null;
+    Object.assign(live, { on: true, at: wall(j.asOf * 1000), stale: !!j.stale, error: null, oncallAsOf: j.oncallAsOf ? wall(j.oncallAsOf * 1000) : null,
+                          cardiology: j.cardiology || [], holidays: j.holidays || [], intensivists: j.intensivists || [], covers: j.covers || null });   // covers = the days the source really read
+  }
+  /* the feed's cardiology rows for the roster day of moment t, in switchboard's order; a missing phone stays empty */
+  function cardioLive(t) {
+    const s = slot(t), d = ymd(s.date), wd = s.date.getDay(), next = ymd(addDays(s.date, 1)), hol = x => live.holidays.some(h => h.date === x);
+    const weekend = wd === 0 || wd === 6 || hol(d) || (s.shift === "night" && (wd === 5 || hol(next)));   // a stat holiday runs like a weekend day
+    const rows = live.cardiology.filter(x => x.date === d);
+    /* STEMI by day and by night may be two people: use 'STEMI day' / 'STEMI night' (or a shift field) when the feed sends it */
+    const one = r => r === "STEMI" ? rows.find(x => x.role === "STEMI " + s.shift || (x.role === "STEMI" && x.shift === s.shift)) || rows.find(x => x.role === "STEMI")
+                                   : rows.find(x => x.role === r && x.shift === s.shift) || rows.find(x => x.role === r && !x.shift);
+    const out = [], add = (label, x) => x && out.push({ label, name: x.name, phone: x.phone || "" });
+    if (s.shift === "day" && !weekend && one("Consults 8-5")) add("Consults 08–17", one("Consults 8-5")); else add(weekend ? (hol(d) ? "On call (stat holiday)" : "On call (weekend)") : "On call 17–08", one("On call"));
+    add("STEMI / interventional", one("STEMI"));
+    add("In CCU this week", one("CCU"));
+    return out;
+  }
+
+  /* Cardiology on call at moment t: rows {label, name, phone} in the order switchboard needs them. */
+  function cardio(t) {
+    if (live.on) return cardioLive(t);
+    const C = CONFIG.cardiologists, s = slot(t), d = s.date, n = Math.floor(day0(d) / 864e5);
+    const wk = Math.floor((n + 3) / 7), wd = d.getDay(), weekend = wd === 0 || wd === 6 || (wd === 5 && s.shift === "night");
+    const pick = i => C[((i % C.length) + C.length) % C.length];
+    const row = (label, i) => ({ label, name: pick(i)[0], phone: pick(i)[1] });
+    const out = [];
+    if (s.shift === "day" && wd !== 0 && wd !== 6) out.push(row("Consults 08–17", wk + 2));
+    else out.push(row(weekend ? "On call (weekend)" : "On call 17–08", weekend ? wk + 5 : wk + 3 + (wd % 2)));
+    out.push(row("STEMI / interventional", n + 1));
+    out.push(row("In CCU this week", wk));
+    return out;
+  }
+
+  /* the intensivist's name for a unit at moment t, when the source has it (Working-Bolt's on-call list) */
+  const intensivist = (r, t) => { const s = slot(t), d = ymd(s.date), x = live.intensivists.find(y => y.roleId === r.id && y.date === d && y.shift === s.shift); return x ? x.name : ""; };
+  const rosterNote = (oc, cls) => !oc.note ? "" : /^https?:\/\//i.test(oc.rosterUrl || "")
+    ? `<a class="${cls}" href="${esc(oc.rosterUrl)}" target="_blank" rel="noopener noreferrer">(${esc(oc.note)})</a>` : `<span class="${cls}">(${esc(oc.note)})</span>`;
+  return { rosterNote, intensivist, cardio, load, live, link, CONFIG, wall, setSkew, pad, ymd, addDays, day0, at, hm, esc, dateLabel, DOW, MON, MONTH, now, fake, hospitals, roles, hosp, doc,
+           slot, onDuty, roleName, roleShort, wardsOf, coverage, boundaries, nextHandover, nextChange, nextOnRole, dutyUntil, renameNote,
+           inText, status, codeBlue, searchWards, searchDoctors, norm };
+})();
+</script>
+<script>
+/* Working-Bolt → switchboard. Turns Working-Bolt's loaded group roster into the feed the switchboard pages read.
+   The host app (same origin: the page's opener frame) provides window.WB_SWITCHBOARD:
+     load(fromISO, toISO) → Promise<{ rows, oncall, from, to, loadedAt, numbers? }>
+       rows     = S.group rows from norm(): { date, unit, buddy, start, end, ov, doc, pending }
+       oncall   = oncall_roster rows: { date, unit, role, name, imported_at? } (from 7 days before fromISO, for the Friday rule)
+       from, to = the days the rows really cover (ISO); loadedAt = ms when Lightning Bolt last answered
+       numbers  = optional { "<roleId>": { pager, codeBluePager }, "<hospitalId>": { switchboard } } from a private place
+   Nothing is stored and nothing is sent anywhere. No pager numbers are in this file (Working-Bolt's code is public). */
+const WB_FEED = (() => {
+  const UNIT = { RR: "RGH-RAPID", SICU: "SICU", MICU: "MICU", CCU: "CCU", PHICU: "PHICU", PRR: "PH-RAPID", MSU: "PH-RAPID" };
+  const DAY = 8 * 60, NIGHT = 17 * 60, H24 = 1440;
+  const real = n => n && n !== "—" && !/^empty$/i.test(String(n).trim()) && !/no mri/i.test(n);   // same rule as Working-Bolt's realDoc
+  const ord = iso => Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 864e5);
+  const iso = n => new Date(n * 864e5).toISOString().slice(0, 10);
+  const min = s => +s.slice(0, 2) * 60 + +s.slice(3, 5);
+  const hm = m => { m = ((m % H24) + H24) % H24; return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); };
+
+  /* who holds each role, per roster day (08:00 to 08:00) and shift. Pieces keep their hours; a moment with two different
+     names shows both ("A / B") instead of picking one; a moment with nobody stays empty. */
+  function duty(rows, from, to) {
+    const by = {};
+    for (const g of rows) {
+      const role = UNIT[g.unit];
+      if (!role || g.buddy || !real(g.doc) || !g.start || !g.end) continue;
+      const s = ord(g.date) * H24 + min(g.start); let e = ord(g.date) * H24 + min(g.end);
+      if (g.ov || e <= s) e += H24;
+      (by[role] = by[role] || []).push({ s, e, n: String(g.doc).trim() });
+    }
+    const out = [];
+    for (const role of Object.keys(by)) {
+      const list = by[role];
+      for (let d = ord(from); d <= ord(to); d++) for (const shift of ["day", "night"]) {
+        if (role === "RGH-RAPID" && shift === "night") continue;
+        const a = d * H24 + (shift === "day" ? DAY : NIGHT), b = d * H24 + (shift === "day" ? NIGHT : H24 + DAY);
+        const hit = list.filter(x => x.s < b && x.e > a); if (!hit.length) continue;
+        const cuts = [...new Set([a, b, ...hit.flatMap(x => [x.s, x.e])])].filter(x => x >= a && x <= b).sort((x, y) => x - y), seg = [];
+        for (let i = 0; i + 1 < cuts.length; i++) {
+          const name = [...new Set(hit.filter(x => x.s <= cuts[i] && x.e >= cuts[i + 1]).map(x => x.n))].sort().join(" / ");
+          const last = seg[seg.length - 1];
+          if (last && last.name === name) last.e = cuts[i + 1]; else seg.push({ s: cuts[i], e: cuts[i + 1], name });
+        }
+        for (const x of seg) if (x.name) out.push({ date: iso(d), roleId: role, shift, from: hm(x.s), to: hm(x.e), name: x.name });
+      }
+    }
+    return out;
+  }
+
+  /* the on-call list: a blank night = the day person; IN CCU = the day's 'ccu' row, else Friday's day name (Fri → Thu);
+     one intensivist covers every ICU overnight (as Working-Bolt shows it) */
+  function oncall(rows, from, to) {
+    const m = new Map(rows.map(r => [r.date + "|" + r.unit + "|" + r.role, String(r.name || "").trim()]));
+    const nm = (d, u, r) => m.get(iso(d) + "|" + u + "|" + r) || "", cardiology = [], intensivists = [];
+    for (let d = ord(from); d <= ord(to); d++) {
+      const date = iso(d), dow = (d + 4) % 7, add = (role, name, shift) => name && cardiology.push({ date, role, name, ...(shift ? { shift } : {}) });
+      add("Consults 8-5", nm(d, "CCU", "consults"));
+      add("On call", nm(d, "CCU", "day"), "day"); add("On call", nm(d, "CCU", "oncall") || nm(d, "CCU", "day"), "night");
+      add("STEMI", nm(d, "CCU", "stemi_day"), "day"); add("STEMI", nm(d, "CCU", "stemi_oncall") || nm(d, "CCU", "stemi_day"), "night");
+      const fri = d - ((dow + 2) % 7);
+      add("CCU", nm(d, "CCU", "ccu") || nm(fri, "CCU", "unit") || nm(fri, "CCU", "day"));
+      const count = {}; ["SICU", "MICU", "PHICU"].forEach(u => { const n = nm(d, u, "oncall"); if (n) count[n] = (count[n] || 0) + 1; });
+      const night = Object.keys(count).sort((a, b) => count[b] - count[a])[0] || "";
+      ["SICU", "MICU", "PHICU"].forEach(u => { const n = nm(d, u, "day");
+        if (n) intensivists.push({ date, roleId: u, shift: "day", name: n });
+        if (night) intensivists.push({ date, roleId: u, shift: "night", name: night }); });
+    }
+    return { cardiology, intensivists };
+  }
+
+  function feed(hospitals, x, from, to) {
+    const num = x.numbers || {}, imp = (x.oncall || []).filter(r => r.unit === "CCU" && r.imported_at).map(r => String(r.imported_at)).sort().pop();
+    const hs = JSON.parse(JSON.stringify(hospitals));
+    hs.forEach(h => { Object.assign(h, num[h.id] || {}); h.roles.forEach(r => Object.assign(r, num[r.id] || {})); });
+    if (imp) hs.forEach(h => h.roles.forEach(r => { if (r.oncall && r.oncall.cardiology) r.oncall.note = `copied ${+imp.slice(8, 10)} ${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][+imp.slice(5, 7) - 1]}, ${r.oncall.note}`; }));
+    return { ok: true, asOf: Math.floor(x.loadedAt / 1000), stale: false, oncallAsOf: null, revisedAt: null, shifts: { day: "08:00", night: "17:00" },
+             hospitals: hs, duty: duty(x.rows, from, to), ...oncall(x.oncall || [], from, to), holidays: [], covers: { from: x.from, to: x.to } };
+  }
+  return { feed, duty, oncall, ord, iso };
+})();
+
+/* the pages' data source: ask the host app, answer like the feed does */
+(() => {
+  const PURE = JSON.stringify(CS.CONFIG.hospitals, (k, v) => k === "hospital" ? undefined : v);
+  const host = () => { for (const w of [() => window, () => window.parent, () => window.opener, () => window.opener.parent]) { try { const x = w(); if (x && x.WB_SWITCHBOARD) return x.WB_SWITCHBOARD; } catch (e) {} } /* the print page in its own tab: opener = the on-call iframe, its parent = Working-Bolt */ return null; };
+  const reply = (ok, j) => ({ ok, status: ok ? 200 : 503, headers: { get: () => null }, json: async () => j });
+  const limit = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error("slow")), ms))]);
+  window.CS_SOURCE = async u => {
+    const h = host(); if (!h) return reply(false, { say: "Open this screen from Working-Bolt, signed in." });
+    const today = CS.ymd(CS.slot(CS.now()).date), month = u.get("month"), at = (u.get("at") || "").slice(0, 10) || today, o = WB_FEED.ord, i = WB_FEED.iso;
+    const from = month ? month + "-01" : i(o(at) - 2), to = month ? i(o(month + "-01") + 30) : i(o(at) + 3);
+    let x; try { x = await limit(h.load(from, to), month ? 30000 : 9000); } catch (e) { return reply(false, { say: "Working-Bolt could not read the roster." }); }
+    if (!x || !Array.isArray(x.rows) || !x.rows.length || !x.loadedAt) return reply(false, { say: "Working-Bolt has no group roster loaded yet." });
+    if (to < x.from || from > x.to || (!month && (at < x.from || at > x.to))) return reply(false, { code: "range", say: "Working-Bolt has no roster loaded for these days." });
+    return reply(true, WB_FEED.feed(JSON.parse(PURE), x, from, to));
+  };
+})();
+</script>
+<script>
+{
+  const { esc } = CS;
+  const short = id => CS.doc(id).replace(/^Dr /, "");
+  /* one shift: a name, or its pieces with their hours (split day 08–12 / 12–17, split night 17–21 / 21–08); a missing shift prints "—" */
+  const segs = v => v.map(g => `<i>${g.from.slice(0, 2)}–${g.to.slice(0, 2)}</i>${esc(short(g.doc))}`).join("<br>");
+  const part = (v, tag) => typeof v === "string" ? `<i>${tag}</i>${esc(short(v))}` : Array.isArray(v) && v.length ? segs(v) : `<i>${tag}</i>—`;
+  function cell(r, e) {
+    if (!e || (!e.day && !e.night)) return "—";
+    const d = e.day, n = e.night;
+    if (r.dayOnly) return typeof d === "string" ? esc(short(d)) : Array.isArray(d) && d.length ? segs(d) : "—";
+    if (typeof d === "string" && d === n) return esc(short(d));
+    return part(d, "D") + "<br>" + part(n, "N");
+  }
+  const SUN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>';
+  const MOON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a8.6 8.6 0 1 0 11.1 11.1z"/></svg>';
+  const DAY = `<span class="tm d" title="Day">${SUN}08:00–17:00</span>`, NIGHT = `<span class="tm n" title="Night">${MOON}17:00–08:00</span>`;
+  const list = (r, w) => [...new Set([r.homeUnit, ...w].filter(Boolean))].join(" · ");
+  function coverBox(r) {
+    const name = r.whole || r.name;
+    const day = r.dayLabel || list(r, r.dayWards);
+    const night = r.dayOnly ? `<div class="ln off">${NIGHT}<em>Off: code blues go to the SICU, MICU and CCU CCAs</em></div>` : `<div class="ln">${NIGHT}<em>${esc(list(r, r.nightWards))}</em></div>`;
+    const cbWhen = r.codeBlue === "day" ? "08–17" : r.codeBlue === "night" ? "17–08" : "24 h";
+    const oc = !r.oncall ? "" : r.oncall.cardiology
+      ? `<span>${esc(r.oncall.label)}: see the cardiology roster ${r.oncall.note ? `<i>${CS.rosterNote(r.oncall, "")}</i>` : ""}</span>`
+      : `<span>${esc(r.oncall.label)}: speed dial <b>${esc(r.oncall.dial)}</b></span>`;
+    return `<div class="cv" style="--c:${r.colour};--k:${r.ink}">
+      <div class="t"><b>${esc(name)}</b><code>${esc(r.pager || "")}</code></div>
+      <div class="ln">${DAY}<em>${esc(day)}</em></div>${night}
+      <div class="x">${r.codeBluePager ? `<span class="cbl">Code blue <b>#${esc(r.codeBluePager)}</b> ${cbWhen}</span>` : ""}${oc}</div></div>`;
+  }
+  function sheet(h, i, n, y, m, todayKey, now) {
+    const rev = CS.CONFIG.revisedAt, days = new Date(y, m + 1, 0).getDate();
+    let rows = "";
+    for (let d = 1; d <= days; d++) {
+      const dt = new Date(y, m, d), key = CS.ymd(dt), e = CS.CONFIG.roster[key] || {}, we = dt.getDay() === 0 || dt.getDay() === 6;
+      rows += `<tr class="${we ? "we" : ""} ${key === todayKey ? "today" : ""}"><td class="dt">${CS.DOW[dt.getDay()]} ${String(d).padStart(2, "0")}</td>${CS.live.covers && (key < CS.live.covers.from || key > CS.live.covers.to) ? `<td class="c" colspan="${h.roles.length}"><i>not loaded</i></td>` : h.roles.map(r => `<td class="c">${cell(r, e[r.id])}</td>`).join("")}</tr>`;
+    }
+    const note = h.id === "PH" ? "PICUSU and Short Stay: day = Pasqua Rapid Response; from 17:00 the PHICU CCA. " : "";
+    return `<div class="s-${h.id}"><div class="tag">Sheet ${i + 1} of ${n} · ${esc(h.name)}</div><div class="page">
+      <div class="hd"><div><div class="brand">Working-Bolt · <b>Switchboard</b><span class="mock">${COPY ? "TEST COPY · " + esc(COPY) : ELIVE ? "Live roster" : "Mock-up · fictional names"}</span></div>
+        <h1>Critical Care Associate on call · ${esc(h.name)} <span>${CS.MONTH[m]} ${y}</span></h1></div>
+        <div class="meta"><span class="rev">${rev ? `Revised ${rev.getDate()} ${CS.MON[rev.getMonth()]} ${rev.getFullYear()} ${CS.hm(rev)}` : `Roster as of ${CS.hm(now)}`}</span>${h.switchboard ? `<br>Switchboard <span class="sb">${esc(h.switchboard)}</span>` : ""}<br>Printed ${CS.dateLabel(now)} ${CS.hm(now)}</div></div>
+      <div class="cover">${h.roles.map(coverBox).join("")}</div>
+      <div class="rules"><b>Day ☀ 08:00–17:00 · Night ☾ 17:00–08:00.</b> One name = that doctor holds the role for 24 h (08:00 → 08:00). <b>D</b> / <b>N</b> = different day and night doctors; <b>17–21 / 21–08</b> = split night (<b>08–12 / 12–17</b> = split day). ${h.roles.some(r => r.pager) ? "Page the role's pager above: the pager stays with the role." : ""} The live screen has the latest after any swap.</div>
+      <table><thead><tr><th class="dh">Date</th>${h.roles.map(r => `<th style="--c:${r.colour};--k:${r.ink}">${esc(r.whole || r.short)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>
+      <div class="fn"><span>${note}Ward names repeat across hospitals (e.g. 4B): check the hospital.</span><span>${ELIVE ? "From the roster in Working-Bolt. The live screen has the latest after any swap." : "All doctor names are fictional (mock-up). Not connected to any system."}</span></div>
+    </div></div>`;
+  }
+  /* Brightness: same switch and same saved choice as the on-call screen (Auto = follow the computer's Light/Dark setting, like Apple). Printing is always white. */
+  const TKEY = "cs-sb-theme";
+  const themeMode = () => { try { return localStorage.getItem(TKEY) || "auto"; } catch (e) { return "auto"; } };
+  function applyTheme() {
+    const m = themeMode();
+    const sys = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
+    document.documentElement.classList.toggle("dark", m === "night" || (m === "auto" && sys));
+    document.querySelectorAll(".theme button").forEach(b => b.setAttribute("aria-pressed", b.dataset.t === m));
+  }
+  document.querySelectorAll(".theme button").forEach(b => b.addEventListener("click", () => { try { localStorage.setItem(TKEY, b.dataset.t); } catch (e) {} applyTheme(); }));
+  if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
+  /* Live (engine 49): opened with ?k=<switchboard link> or ?live, each month is read from GET /api/cs/switchboard?month=YYYY-MM.
+     A link sees last week to two months ahead; a month outside that gets a short note instead of sheets. */
+  const EP = new URLSearchParams(location.search), EK = EP.get("k"), ELIVE = !!EK || EP.has("live") || !!window.CS_SOURCE, got = {};
+  if (ELIVE) { document.querySelector(".tools .back").href = "switchboard.html?" + (EK ? "k=" + encodeURIComponent(EK) : "live");
+    document.getElementById("prhint").textContent = "A4, one sheet per hospital; live from the roster in Working-Bolt; always prints on white."; }
+  /* Each month is read again every 5 minutes while it is open (a swap shows up); a failed read is tried again after a minute,
+     and sheets already shown stay up with a note. A read that hangs gives up after 15 s. */
+  const REREAD = 5 * 60000, RETRY = 60000;
+  const COPY = (EP.get("copy") || "").slice(0, 80);   // a private test copy of an older roster: said on every sheet, also in print
+  if (COPY) document.querySelector(".tools .back").href += "&copy=" + encodeURIComponent(COPY);
+  async function fetchMonth(key) {
+    const old = got[key] && got[key].j, tag = got[key] && got[key].tag, u = new URLSearchParams({ month: key }); if (EK) u.set("k", EK);
+    got[key] = { ...(got[key] || {}), busy: true };
+    const ac = new AbortController(), kill = setTimeout(() => ac.abort(), 15000);
+    let err = null, range = false, signin = false;
+    try { const r = window.CS_SOURCE ? await window.CS_SOURCE(u) : await fetch("/api/cs/switchboard?" + u, { headers: old && tag ? { "if-none-match": tag } : {}, credentials: "same-origin", cache: "no-store", signal: ac.signal }), j = r.status === 304 && old ? old : await r.json().catch(() => ({}));   // 304 = nothing changed since the last read
+      if ((r.ok || (r.status === 304 && old)) && j.ok) got[key] = { j, tag: r.headers.get("etag") || tag, at: window.CS_SOURCE ? j.asOf * 1000 : Date.now(), read: Date.now() };
+      else { signin = r.status === 401 && !EK; range = j.code === "range"; err = range && !window.CS_SOURCE ? "This month is not open to switchboard yet: the list shows up to two months ahead." : (j.say || "The roster could not be reached."); }
+    } catch (e) { err = "The roster could not be reached. Trying again in a minute."; }
+    clearTimeout(kill);
+    if (err) got[key] = old ? { j: old, tag, at: got[key].at || 0, read: got[key].read || 0, warn: err, tried: Date.now() } : { err, range, signin, tried: Date.now() };
+    render();
+  }
+  /* Month: this month by default; quick buttons + a mini calendar of the published months (this month + 4). */
+  let off = 0;
+  const AHEAD = 4;
+  function months(base) { return Array.from({ length: AHEAD + 1 }, (_, i) => new Date(base.getFullYear(), base.getMonth() + i, 1)); }
+  function picker(base) {
+    const ms = months(base);
+    document.getElementById("mpick").innerHTML =
+      `<button type="button" class="mq" data-o="0" aria-pressed="${off === 0}">This month</button><button type="button" class="mq" data-o="1" aria-pressed="${off === 1}">Next month</button>
+       <div class="cal" role="group" aria-label="Pick a month">${ms.map((d, i) => `<button type="button" data-o="${i}" aria-pressed="${off === i}"${i === 0 ? ' class="now"' : ""}><b>${CS.MON[d.getMonth()]}</b><small>${d.getFullYear()}</small>${minimonth(d, i === 0 ? base : null)}</button>`).join("")}</div>`;
+    document.querySelectorAll("#mpick button").forEach(b => b.addEventListener("click", () => { off = +b.dataset.o; render(); }));
+  }
+  /* a tiny month grid on each tile; today's square marked on the current month */
+  function minimonth(d, today) {
+    const y = d.getFullYear(), m = d.getMonth(), first = (new Date(y, m, 1).getDay() + 6) % 7, n = new Date(y, m + 1, 0).getDate();
+    let cells = "";
+    for (let i = 0; i < first; i++) cells += "<i></i>";
+    for (let k = 1; k <= n; k++) cells += `<i class="${today && today.getDate() === k ? "t" : "d"}"></i>`;
+    return `<span class="mm">${cells}</span>`;
+  }
+  function render() {
+    applyTheme();
+    const now = CS.now(), base = CS.slot(now).date, todayKey = CS.ymd(base);
+    const sel = new Date(base.getFullYear(), base.getMonth() + off, 1), y = sel.getFullYear(), m = sel.getMonth();
+    picker(base);
+    if (ELIVE) {
+      const key = `${y}-${String(m + 1).padStart(2, "0")}`, g = got[key], box = document.getElementById("sheets");
+      if (!g) { box.innerHTML = `<p class="livemsg">Reading ${CS.MONTH ? CS.MONTH[m] : ""} ${y} from the roster…</p>`; fetchMonth(key); return; }
+      if (g.busy && !g.j) return;
+      if (g.err) { box.innerHTML = `<p class="livemsg">${g.signin ? `This computer has no switchboard link yet. The scheduler, the division head or the owner can sign in, then come back here.<br><br><a class="btn" href="/cs/scheduler/" target="_blank" rel="noopener">Sign in</a>` : CS.esc(g.err)}</p>`; if (!g.range && Date.now() - g.tried > RETRY) fetchMonth(key); return; }
+      if (!g.busy && Date.now() - (g.warn ? g.tried : g.read) > (g.warn ? RETRY : REREAD)) fetchMonth(key);   // sheets stay up while it reads
+      document.getElementById("prhint").textContent = g.warn ? `Not updated since ${CS.hm(CS.wall(g.at))}: ${g.warn}` : `A4, one sheet per hospital; live from the roster in Working-Bolt (read ${CS.hm(CS.wall(g.at))}); always prints on white.`;
+      CS.load(g.j);
+    }
+    document.getElementById("sheets").innerHTML = CS.hospitals.map((h, i, a) => sheet(h, i, a.length, y, m, todayKey, now)).join("");
+    fit();
+  }
+  /* fit each sheet on one A4 page: measured at 210 mm wide; tighten up to 3 steps, then let it run onto a second page */
+  function fit() {
+    const A4 = 297 * 96 / 25.4;
+    document.querySelectorAll(".page").forEach(pg => {
+      pg.classList.remove("t1", "t2", "t3", "spill");
+      const keep = pg.getAttribute("style");   // measure at the print size, whatever the window width
+      Object.assign(pg.style, { width: "210mm", minHeight: "297mm", padding: "9mm 9mm 7mm" });
+      const over = () => pg.scrollHeight > A4 + 2;
+      for (const c of ["t1", "t2", "t3"]) { if (!over()) break; pg.classList.add(c); }
+      if (over()) pg.classList.add("spill");
+      if (keep === null) pg.removeAttribute("style"); else pg.setAttribute("style", keep);
+    });
+  }
+  window.addEventListener("beforeprint", fit);
+  document.querySelectorAll(".tools > button").forEach(b => b.addEventListener("click", () => {
+    document.body.classList.remove("only-RGH", "only-PH");
+    if (b.dataset.p !== "all") document.body.classList.add("only-" + b.dataset.p);
+    try { window.print(); } catch (e) { document.getElementById("prhint").textContent = "Printing is blocked here: use Cmd-P / Ctrl-P, or open the file in a browser."; }
+  }));
+  window.addEventListener("afterprint", () => document.body.classList.remove("only-RGH", "only-PH"));
+  render();
+  setInterval(render, 60000);
+  const back = () => { if (document.hidden || !ELIVE) return; let any = false; for (const k in got) if (got[k].signin) { delete got[k]; any = true; } if (any) render(); };   // back from signing in
+  document.addEventListener("visibilitychange", back); window.addEventListener("focus", back);
+}
+</script>
+</body>
+</html>

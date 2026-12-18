@@ -27,6 +27,7 @@ In sign-in mode "Take it" and Accept/Decline open Lightning Bolt's own page in a
 | `index.html` | The landing page: sign-in form, bookmark button, `?demo` mode, and the notifications opt-in page (`#push=…`). |
 | `sw.js` | Service worker that only shows notifications (no caching). |
 | `manifest.json`, `icon.png`, `apple-touch-icon.png` | Home-screen name and the black bolt icon. When an icon changes, bump the `?v=` in index.html. |
+| `switchboard/` | Separate on-call site at `…/switchboard/` (`?demo` for samples). `index.html` signs in (same relay and `wb_relay` keys) and serves `WB_SWITCHBOARD.load(from, to)`; `switchboard.html` + `switchboard-print.html` are copied unchanged from the Cool Shifts switchboard folder. Never add pager or hospital numbers (public repo). |
 | `PARITY-GAPS.md` | Web vs app comparison. |
 
 ## Publishing

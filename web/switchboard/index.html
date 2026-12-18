@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Switchboard: who is on call</title>
+<meta name="description" content="Critical care on call now at both Regina hospitals, read live from Lightning Bolt with your own sign-in.">
+<link rel="icon" href="../icon.png?v=black" type="image/png">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png?v=black">
+<!-- Separate switchboard site (owner, 17 Dec 2026). This page signs in and reads Lightning Bolt; the two screens
+     (switchboard.html, switchboard-print.html) come from the Cool Shifts switchboard folder, copied unchanged. They ask
+     window.WB_SWITCHBOARD.load(from, to) for the roster. Nothing is stored: no names or rosters, only the sign-in keys
+     (wb_relay, shared with Working-Bolt on this address). Pager and hospital numbers must never be added: public repo. -->
+<style>
+:root{--bg:#EEF3F3;--panel:#FFFFFF;--panel2:#F6F9F9;--ink:#111F26;--muted:#5A6D75;--line:#D5DEE0;--accent:#0F766E;--accent-ink:#fff;--bad:#B93A0B;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0A1216;--panel:#111F27;--panel2:#0E1A21;--ink:#E7EFF2;--muted:#9DB0B8;--line:#1E323B;--accent:#5EEAD4;--accent-ink:#06201D;--bad:#FDA47A;color-scheme:dark}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink)}
+body{font:17px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;display:flex;flex-direction:column;min-height:100dvh;-webkit-font-smoothing:antialiased}
+.bar{display:flex;align-items:center;gap:14px;padding:calc(6px + env(safe-area-inset-top)) 16px 6px;background:var(--panel);border-bottom:1px solid var(--line);font-size:15px;flex:none}
+.bar a,.bar button{font:inherit;font-weight:650;color:var(--accent);background:none;border:0;padding:8px 2px;text-decoration:none;cursor:pointer}
+.bar a:hover,.bar button:hover{text-decoration:underline;text-underline-offset:3px}
+.bar .sp{flex:1}
+iframe{flex:1;width:100%;border:0;min-height:0}
+.box{width:min(440px,calc(100% - 32px));margin:9vh auto 40px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:26px}
+h1{margin:0 0 6px;font-size:26px;line-height:1.15;letter-spacing:-.01em}
+.sub{margin:0 0 18px;color:var(--muted)}
+form{display:flex;flex-direction:column;gap:14px;margin:0}
+label.f{display:flex;flex-direction:column;gap:5px;font-size:15px;font-weight:650;color:var(--muted)}
+input[type=text],input[type=password]{font:inherit;padding:12px 13px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);width:100%}
+.chk{display:flex;align-items:center;gap:10px;font-size:16px;cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:var(--accent);margin:0}
+.btn{font:inherit;font-weight:700;padding:13px 18px;border-radius:11px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);cursor:pointer}
+.btn:disabled{opacity:.6;cursor:default}
+.st{font-weight:650}.st.bad{color:var(--bad)}
+.fine{font-size:14.5px;color:var(--muted);margin:16px 0 0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
+</style>
+</head>
+<body>
+<header class="bar"><a href="../" id="home">← Working-Bolt</a><span class="sp"></span><button type="button" id="so" hidden>Sign out</button></header>
+<section class="box" id="login" hidden>
+  <h1>Who is on call</h1>
+  <p class="sub">Sign in with your Lightning Bolt username and password.</p>
+  <form id="sf" autocomplete="on">
+    <label class="f">Lightning Bolt username<input type="text" id="su" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+    <label class="f">Password<input type="password" id="spw" name="password" autocomplete="current-password" required></label>
+    <label class="chk"><input type="checkbox" id="sk"> Keep me signed in on this device</label>
+    <button class="btn" type="submit" id="sb">Sign in</button>
+    <div class="st" id="ss" role="alert" hidden></div>
+  </form>
+  <p class="fine">Passed to Lightning Bolt through Working-Bolt’s relay, which keeps nothing. Leave “Keep me signed in” off on a shared computer.</p>
+</section>
+<section class="box" id="wait" aria-live="polite" hidden>
+  <h1>Who is on call</h1>
+  <p class="sub" id="wt">Reading the roster from Lightning Bolt…</p>
+  <button class="btn" type="button" id="again" hidden>Try again</button>
+</section>
+<script>
+(function () {
+  'use strict';
+  var RELAY = 'https://qbtnxkzpddexczhcvxre.supabase.co/functions/v1/lb-relay', SUPA = 'https://qbtnxkzpddexczhcvxre.supabase.co/rest/v1';
+  var KEY = 'sb_publishable_uqqWXuhGAPqd85yXC4rLsA_q7RX1zAQ';                       // public key, same as wb.js
+  var DEMO = /[?&]demo\b/.test(location.search), MIN = 60000;
+  var el = function (id) { return document.getElementById(id); };
+  var ord = function (iso) { var p = iso.split('-'); return Math.round(Date.UTC(+p[0], p[1] - 1, +p[2]) / 864e5); };
+  var isoOf = function (n) { return new Date(n * 864e5).toISOString().slice(0, 10); };
+  var add = function (iso, n) { return isoOf(ord(iso) + n); };
+  var rosterDay = function () { return new Date(Date.now() - 14 * 3600e3).toISOString().slice(0, 10); };   // Regina is UTC-6 all year; a roster day starts at 08:00
+
+  // ── Sign-in keys: the same wb_relay entry and the same renewal rules as wb.js
+  var SK = 'wb_relay';
+  function sess() { var r = null; [sessionStorage, localStorage].some(function (s) { try { r = JSON.parse(s.getItem(SK)); } catch (_) {} return r; }); return r; }
+  function sessSet(x) { try { sessionStorage.removeItem(SK); localStorage.removeItem(SK); (x.keep ? localStorage : sessionStorage).setItem(SK, JSON.stringify(x)); } catch (_) {} }
+  function sessClear() { try { sessionStorage.removeItem(SK); localStorage.removeItem(SK); } catch (_) {} }
+  function keep(k, on) { return { t: k.t, rt: k.rt, exp: Date.now() + Math.max(60, (k.exp || 3600) - 120) * 1000, keep: !!on }; }
+  function relay(body) {
+    return fetch(RELAY, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      signal: window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(75000) : undefined });
+  }
+  function ended() { var e = new Error('session'); e.session = true; return e; }
+  var renewing = null;
+  function renew(used) {                                                           // → a working key, or throws (session = signed out)
+    if (renewing) return renewing;
+    renewing = (async function () {
+      var s = sess(); if (!s || !s.rt) throw ended();
+      if (s.t && s.exp > Date.now() && s.t !== used) return s.t;                    // another tab already renewed it
+      var r = await relay({ op: 'refresh', rt: s.rt });
+      if (r.ok) { var k = await r.json(); sessSet(keep(k, s.keep)); return k.t; }
+      if (r.status === 401) { var s2 = sess(); if (s2 && s2.rt !== s.rt && s2.exp > Date.now()) return s2.t; sessClear(); throw ended(); }
+      throw new Error('relay ' + r.status);
+    })();
+    var done = function () { renewing = null; }; renewing.then(done, done);
+    return renewing;
+  }
+  async function lb(path) {
+    var s = sess(); if (!s) throw ended();
+    var t = s.t && s.exp > Date.now() ? s.t : await renew(s.t);
+    var call = function () { return relay({ op: 'api', t: t, m: 'GET', path: path }); };
+    var r = await call();
+    if (r.status === 401) { t = await renew(t); r = await call(); }
+    if (r.status === 401 || r.status === 403) throw ended();
+    if (!r.ok) throw new Error('http ' + r.status);
+    var j = await r.json(); j = Array.isArray(j) ? j : j && (j.data || j.slots);
+    if (!Array.isArray(j)) throw new Error('shape');                                // never read an odd answer as "nobody on"
+    return j;
+  }
+
+  // ── The roster rows, shaped as wb.js norm() makes them
+  function unitKey(raw) {
+    var r = String(raw || '').toUpperCase();
+    if (r.includes('BUDDY')) return null;
+    if (r.includes('PASQUA RAPID')) return 'PRR';
+    if (r.includes('RAPID RESPONSE')) return 'RR';
+    if (r.startsWith('MSU')) return 'MSU';
+    if (r.startsWith('PHICU') || r.startsWith('PICU')) return 'PHICU';
+    if (r.startsWith('MICU')) return 'MICU';
+    if (r.startsWith('SICU')) return 'SICU';
+    if (r.startsWith('CCU')) return 'CCU';
+    return null;
+  }
+  function norm(a) {
+    if (!a || !a.start_time || !a.stop_time || a.start_time.length < 16) return null;
+    var raw = a.assign_display_name || a.assign_compact_name || '', unit = unitKey(raw);
+    if (!unit) return null;                                                        // not one of these units, or a buddy shift
+    return { slot: a.slot_id, date: a.start_time.slice(0, 10), unit: unit, buddy: false, start: a.start_time.slice(11, 16), end: a.stop_time.slice(11, 16),
+      ov: a.stop_time.slice(0, 10) > a.start_time.slice(0, 10), doc: a.display_name || a.compact_name || '—', pending: !!a.is_pending };
+  }
+  async function readRows(from, to) {
+    var s = function (d) { return d.replace(/-/g, ''); }, seen = {}, rows = [];
+    // one day extra: a split that starts after midnight belongs to the night before
+    (await lb('/schedule/range/?start_date=' + s(from) + '&end_date=' + s(add(to, 1)) + '&listed=true')).forEach(function (a) {
+      var n = norm(a); if (n && !seen[n.slot]) { seen[n.slot] = 1; rows.push(n); }
+    });
+    return rows;
+  }
+  // Doctors on call: the public on-call table, as wb.js reads it, plus the day it was copied. A failed read keeps the last good one.
+  var oc = {};
+  async function readOncall(from, to) {
+    var k = from + to, c = oc[k];
+    if (c && Date.now() - c.at < 10 * MIN) return c.rows;
+    try {
+      var r = await fetch(SUPA + '/oncall_roster?date=gte.' + add(from, -7) + '&date=lte.' + to + '&select=date,unit,role,name,imported_at&limit=2000', { headers: { apikey: KEY, Authorization: 'Bearer ' + KEY } });
+      if (!r.ok) throw new Error(r.status);
+      oc[k] = { at: Date.now(), rows: await r.json() };
+    } catch (_) { return c ? c.rows : []; }
+    return oc[k].rows;
+  }
+
+  // ── What the screens call. Each asked-for range is read once and kept in memory: under 5 min old = as is; up to
+  // 15 min = shown while a fresh read runs; older (laptop woke up) = wait for the fresh one. loadedAt is always the
+  // moment Lightning Bolt answered, so the screen's own "Not updated since" warning stays honest.
+  var mem = {}, live = {};
+  function read(from, to) {
+    var k = from + '|' + to;
+    return live[k] || (live[k] = Promise.all([readRows(from, to), readOncall(from, to)]).then(function (x) {
+      return (mem[k] = { rows: x[0], oncall: x[1], from: from, to: to, loadedAt: Date.now() });
+    }).finally(function () { delete live[k]; }));
+  }
+  var wait = function (ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); };
+  async function load(from, to) {
+    if (DEMO) return sample(from, to);
+    var m = mem[from + '|' + to], age = m ? Date.now() - m.loadedAt : Infinity;
+    if (age < 5 * MIN) return m;
+    var p = read(from, to).catch(function (e) { if (e.session) { signedOut('Your Lightning Bolt sign-in has ended. Please sign in again.'); throw e; } if (!m) throw e; return m; });
+    if (!m) return p;
+    if (age < 15 * MIN) { p.catch(function () {}); return m; }
+    return Promise.race([p, wait(8000).then(function () { return m; })]);
+  }
+  window.WB_SWITCHBOARD = { load: load };
+
+  // ── Sample mode (?demo): invented names, nothing read or sent
+  function sample(from, to) {
+    var N = ['Jordan Ellis', 'Sam Okafor', 'Robin Castell', 'Alex Moreau', 'Casey Lindqvist', 'Morgan Adeyemi', 'Riley Tanaka', 'Jamie Novak', 'Taylor Brandt', 'Devon Marsh', 'Quinn Harlow'];
+    var D = ['Birch', 'Alder', 'Rowan', 'Aspen', 'Linden'], rows = [], oncall = [], n, i;
+    for (n = ord(from); n <= ord(to) + 1; n++) {
+      ['RR', 'SICU', 'MICU', 'CCU', 'PHICU', 'PRR', 'MSU'].forEach(function (u, i) {
+        var who = N[(n * 3 + (u === 'MSU' ? 5 : i)) % N.length], r = function (s, e, ov, d, nn) { rows.push({ slot: rows.length + 1, date: isoOf(d), unit: u, buddy: false, start: s, end: e, ov: ov, doc: nn || who, pending: false }); };
+        if (u === 'RR' || u === 'PRR') r('08:00', '17:00', false, n); else if (u === 'MSU') r('17:00', '08:00', true, n);
+        else if (u === 'MICU' && n % 4 === 0) { r('08:00', '17:00', false, n); r('17:00', '08:00', true, n, N[(n * 3 + 8) % N.length]); }
+        else r('08:00', '08:00', true, n);
+      });
+    }
+    for (n = ord(from) - 7; n <= ord(to); n++) {
+      [['SICU', 'day'], ['MICU', 'day'], ['PHICU', 'day'], ['SICU', 'oncall'], ['CCU', 'day'], ['CCU', 'oncall'], ['CCU', 'stemi_day'], ['CCU', 'consults']].forEach(function (x, i) {
+        oncall.push({ date: isoOf(n), unit: x[0], role: x[1], name: D[(Math.floor(n / 7) + i) % D.length], imported_at: new Date(Date.now() - 12 * 864e5).toISOString() });
+      });
+    }
+    return Promise.resolve({ rows: rows, oncall: oncall, from: from, to: to, loadedAt: Date.now() });
+  }
+
+  // ── Screens
+  function only(id) { ['login', 'wait'].forEach(function (x) { el(x).hidden = x !== id; }); var f = document.querySelector('iframe'); if (f && id) f.remove(); el('so').hidden = DEMO || id === 'login'; }
+  function say(t) { el('ss').hidden = !t; el('ss').textContent = t || ''; el('ss').className = 'st bad'; }
+  function signedOut(msg) { mem = {}; only('login'); say(msg); }
+  async function open() {
+    if (!DEMO && !sess()) return signedOut('');
+    only('wait'); el('again').hidden = true; el('wt').textContent = 'Reading the roster from Lightning Bolt…';
+    var d = rosterDay();
+    try { await load(add(d, -2), add(d, 3)); }                                     // the same days the live screen asks for, so it opens filled in
+    catch (e) { if (e.session) return; el('wt').textContent = 'Couldn’t read the roster. Check your connection and try again.'; el('again').hidden = false; return; }
+    if (!DEMO && !sess()) return;
+    var f = document.createElement('iframe'); f.title = 'Who is on call'; f.src = 'switchboard.html' + (DEMO ? '?copy=' + encodeURIComponent('sample data, invented names') : '');
+    only(''); document.body.appendChild(f);
+  }
+  el('again').onclick = open;
+  el('so').onclick = function () { sessClear(); signedOut('Signed out.'); };
+  addEventListener('storage', function (e) { if (e.key === SK && !DEMO && !sess() && el('login').hidden) signedOut('Signed out.'); });
+  el('sf').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var u = el('su').value.trim(), p = el('spw').value, b = el('sb'); if (!u || !p) return;
+    b.disabled = true; b.textContent = 'Signing in…'; say('');
+    try {
+      var r = await relay({ op: 'login', u: u, p: p }), j = await r.json().catch(function () { return {}; });
+      el('spw').value = '';
+      if (r.ok && j.t) { sessSet(keep(j, el('sk').checked)); open(); }
+      else if (r.status === 401) say(j.message ? 'Lightning Bolt said: ' + j.message : 'Lightning Bolt didn’t accept that username and password.');
+      else say('Lightning Bolt didn’t complete the sign-in. Try again in a few minutes.');
+    } catch (_) { say('Couldn’t reach the sign-in. Check your connection and try again.'); }
+    b.disabled = false; b.textContent = 'Sign in';
+  });
+  if (DEMO) el('home').href = '../?demo';
+  open();
+})();
+</script>
+</body>
+</html>
