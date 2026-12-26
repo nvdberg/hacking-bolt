@@ -193,7 +193,7 @@ signing key). First update: the phone's "Allow from this source" switch, once. A
 Android 12+; the app closes and is reopened by hand. Nothing installs without the tap. `url` must point at the
 **.apk** (not the zip); Dropbox share links are turned into direct downloads (`dl=1`) by the app.
 To publish a build (each step needs Nicolaas's go): `gh release create android-b<N> <dir>/WorkingBolt.apk -R
-nvdberg/hacking-bolt` (asset must be named `WorkingBolt.apk`, release not a prerelease, so the permanent link
+nvdberg/hacking-bolt` (then set the gist feed `wb-android.json` to the new build + its `WorkingBolt.apk` link, or no banner shows; asset must be named `WorkingBolt.apk`, release not a prerelease, so the permanent link
 follows it), then set `latestBuild` + `url` (the tag's own download URL) in the gist's `wb-android.json`.
 "latest" is the repo's newest release — don't publish non-Android releases there without re-pointing testers.
 Emulator-tested (API 34): 5→6→7 against a local feed, then real b5 → b6 from the live gist + GitHub URL, and a
